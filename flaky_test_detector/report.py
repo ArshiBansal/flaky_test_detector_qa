@@ -1,0 +1,101 @@
+"""Self-contained HTML report generation."""
+
+from __future__ import annotations
+
+import html
+from pathlib import Path
+from typing import Dict
+
+from .core import DetectionRun, TestSummary
+
+
+def render_report(run: DetectionRun) -> str:
+    rows = []
+    for summary in sorted(run.summaries.values(), key=lambda item: item.test_id.lower()):
+        classification = summary.classification
+        rows.append(
+            "<tr>"
+            "<td>{}</td><td><span class=\"badge {}\">{}</span></td>"
+            "<td>{}</td><td>{}</td><td>{}</td><td>{:.1f}%</td>"
+            "</tr>".format(
+                html.escape(summary.test_id),
+                classification.replace(" ", "-"),
+                html.escape(classification.title()),
+                summary.passed,
+                summary.failed,
+                summary.skipped,
+                summary.failure_rate * 100,
+            )
+        )
+    if not rows:
+        rows.append('<tr><td colspan="6" class="empty">No test results were collected.</td></tr>')
+
+    run_status = "Complete" if not run.execution_error else "Incomplete"
+    error_block = ""
+    if run.execution_error:
+        error_block = '<div class="error">{}</div>'.format(
+            html.escape(run.execution_error)
+        )
+    return """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flaky Test Detection Report</title>
+  <style>
+    :root {{ color-scheme: light; font-family: system-ui, sans-serif; color: #24292f; }}
+    body {{ margin: 0; background: #f6f8fa; }}
+    main {{ max-width: 1050px; margin: 40px auto; padding: 0 20px; }}
+    h1 {{ margin-bottom: 8px; }}
+    .meta {{ color: #57606a; margin: 0 0 24px; }}
+    .card {{ background: white; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; }}
+    table {{ width: 100%; border-collapse: collapse; }}
+    th, td {{ padding: 12px 14px; border-bottom: 1px solid #d8dee4; text-align: left; }}
+    th {{ background: #f6f8fa; }}
+    tr:last-child td {{ border-bottom: 0; }}
+    .badge {{ border-radius: 2em; font-size: 12px; font-weight: 600; padding: 3px 9px; }}
+    .stable {{ background: #dafbe1; color: #116329; }}
+    .flaky {{ background: #fff8c5; color: #7d4e00; }}
+    .broken {{ background: #ffebe9; color: #a40e26; }}
+    .not-evaluated {{ background: #eaeef2; color: #57606a; }}
+    .error {{ background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }}
+    .empty {{ color: #57606a; text-align: center; }}
+    @media (max-width: 680px) {{ main {{ margin-top: 20px; padding: 0 10px; }} th, td {{ padding: 9px 7px; }} }}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Flaky Test Detection Report</h1>
+    <p class="meta">Status: {status} · Runs: {completed}/{requested} · Base seed: {seed}</p>
+    {error_block}
+    <div class="card">
+      <table>
+        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Failure rate</th></tr></thead>
+        <tbody>{rows}</tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
+""".format(
+        status=run_status,
+        completed=run.completed_runs,
+        requested=run.requested_runs,
+        seed=run.base_seed,
+        error_block=error_block,
+        rows="\n".join(rows),
+    )
+
+
+def write_report(run: DetectionRun, report_path: Path) -> Path:
+    report_path = report_path.expanduser().resolve()
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(render_report(run), encoding="utf-8")
+    return report_path
+
+
+def summaries_by_classification(run: DetectionRun) -> Dict[str, int]:
+    counts = {"stable": 0, "flaky": 0, "broken": 0, "not evaluated": 0}
+    for summary in run.summaries.values():
+        counts[summary.classification] += 1
+    return counts
