@@ -1,6 +1,8 @@
 """Command-line interface for flaky test detection."""
 
 import argparse
+import math
+import sqlite3
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
@@ -24,8 +26,8 @@ def _positive_float(value: str) -> float:
         parsed = float(value)
     except ValueError as error:
         raise argparse.ArgumentTypeError("must be a number") from error
-    if parsed <= 0:
-        raise argparse.ArgumentTypeError("must be greater than 0")
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise argparse.ArgumentTypeError("must be a finite number greater than 0")
     return parsed
 
 
@@ -73,7 +75,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             timeout=arguments.timeout,
         )
         report_path = write_report(detection, arguments.report)
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, sqlite3.Error) as error:
         print("flaky: {}".format(error), file=sys.stderr)
         return 2
 
