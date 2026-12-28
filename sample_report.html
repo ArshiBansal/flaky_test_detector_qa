@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flaky Test Detection Report</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #24292f; }
+    body { margin: 0; background: #f6f8fa; }
+    main { max-width: 1050px; margin: 40px auto; padding: 0 20px; }
+    h1 { margin-bottom: 8px; }
+    .meta { color: #57606a; margin: 0 0 24px; }
+    .card { background: white; border: 1px solid #d0d7de; border-radius: 8px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 12px 14px; border-bottom: 1px solid #d8dee4; text-align: left; }
+    th { background: #f6f8fa; }
+    tr:last-child td { border-bottom: 0; }
+    .badge { border-radius: 2em; font-size: 12px; font-weight: 600; padding: 3px 9px; }
+    .stable { background: #dafbe1; color: #116329; }
+    .flaky { background: #fff8c5; color: #7d4e00; }
+    .broken { background: #ffebe9; color: #a40e26; }
+    .not-evaluated { background: #eaeef2; color: #57606a; }
+    .error { background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }
+    .empty { color: #57606a; text-align: center; }
+    @media (max-width: 680px) { main { margin-top: 20px; padding: 0 10px; } th, td { padding: 9px 7px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Flaky Test Detection Report</h1>
+    <p class="meta">Status: Complete · Runs: 4/4 · Base seed: 20</p>
+    
+    <div class="card">
+      <table>
+        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Failure rate</th></tr></thead>
+        <tbody><tr><td>sample_tests.test_sample_suite::test_seed_sensitive_example</td><td><span class="badge flaky">Flaky</span></td><td>2</td><td>2</td><td>0</td><td>50.0%</td></tr>
+<tr><td>sample_tests.test_sample_suite::test_stable_example</td><td><span class="badge stable">Stable</span></td><td>4</td><td>0</td><td>0</td><td>0.0%</td></tr></tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
