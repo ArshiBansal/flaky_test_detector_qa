@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import List
@@ -38,7 +39,10 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
             outcome = "passed"
             message = ""
         try:
-            duration = max(0.0, float(element.attrib.get("time", "0")))
+            parsed_duration = float(element.attrib.get("time", "0"))
+            duration = (
+                max(0.0, parsed_duration) if math.isfinite(parsed_duration) else 0.0
+            )
         except ValueError:
             duration = 0.0
         results.append(TestResult(test_id, classname, name, outcome, duration, message.strip()))

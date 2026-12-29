@@ -143,6 +143,7 @@ def _test_json(detection: DetectionRun, summary) -> dict:
                         "outcome": result.outcome,
                         "duration_seconds": result.duration,
                         "message": result.message,
+                        "completed": run.execution_error is None,
                     }
                 )
     return {

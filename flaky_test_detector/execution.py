@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import secrets
 import subprocess
@@ -22,6 +23,13 @@ from .storage import (
     initialize_database,
     load_detection,
 )
+
+
+def _validate_sqlite_integer(value: int, name: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError("{} must be an integer".format(name))
+    if value < -(2**63) or value > 2**63 - 1:
+        raise ValueError("{} must fit in a signed 64-bit integer".format(name))
 
 
 def _pytest_target(target: Path) -> tuple[Path, str]:
@@ -55,8 +63,17 @@ def run_detection(
         raise ValueError("The number of runs must be at least 1")
     if minimum_observations < 1:
         raise ValueError("Minimum observations must be at least 1")
-    if timeout is not None and timeout <= 0:
-        raise ValueError("Timeout must be greater than 0 seconds")
+    if timeout is not None:
+        try:
+            finite_timeout = math.isfinite(timeout)
+        except (OverflowError, TypeError):
+            finite_timeout = False
+        if not finite_timeout or timeout <= 0:
+            raise ValueError("Timeout must be a finite number greater than 0 seconds")
+    _validate_sqlite_integer(runs, "The number of runs")
+    _validate_sqlite_integer(minimum_observations, "Minimum observations")
+    if seed is not None:
+        _validate_sqlite_integer(seed, "Seed")
 
     base_seed = seed if seed is not None else secrets.randbelow(2**31)
     session_id = str(uuid.uuid4())
