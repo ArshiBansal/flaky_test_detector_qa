@@ -152,6 +152,9 @@ def _test_json(detection: DetectionRun, summary) -> dict:
         "failed": summary.failed,
         "skipped": summary.skipped,
         "observed": summary.executed,
+        "observed_runs": summary.observed_runs,
+        "runs_missing": summary.runs_missing(detection.completed_runs),
+        "observation_status": summary.observation_status(detection.completed_runs),
         "minimum_observations": summary.minimum_observations,
         "failure_rate": summary.failure_rate,
         "historical_status": historical_status(detection, summary),
@@ -168,6 +171,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
         "completed_runs": detection.completed_runs,
         "minimum_observations": detection.minimum_observations,
         "comparison_session_id": detection.comparison_session_id,
+        "runs_without_test_results": detection.runs_without_test_results,
         "execution_error": detection.execution_error,
         "classifications": summaries_by_classification(detection),
         "runs": [
@@ -222,11 +226,6 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
             detection.runs_without_test_results, detection.completed_runs
         )
     )
-    print(
-        "Completed runs without test results: {}/{}.".format(
-            detection.runs_without_test_results, detection.completed_runs
-        )
-    )
     for run in detection.run_details:
         test_count = len(run.tests)
         status = "error: {}".format(run.execution_error) if run.execution_error else (
@@ -241,7 +240,8 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
         detection.summaries.values(), key=lambda item: item.test_id.lower()
     ):
         print(
-            "{}: {} (pass {}, fail {}, skip {}, observed {}, failure rate {:.1f}%, {})".format(
+            "{}: {} ({}, missing {}/{} completed runs; pass {}, fail {}, skip {}, "
+            "executed {}, failure rate {:.1f}%; {})".format(
                 summary.test_id,
                 summary.classification,
                 summary.observation_status(detection.completed_runs),

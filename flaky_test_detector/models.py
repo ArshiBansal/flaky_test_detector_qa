@@ -40,6 +40,26 @@ class TestSummary:
         return self.failed / self.executed
 
     @property
+    def observed_runs(self) -> int:
+        return self.passed + self.failed + self.skipped
+
+    def runs_missing(self, completed_runs: int) -> int:
+        return max(0, completed_runs - self.observed_runs)
+
+    def observation_status(self, completed_runs: int) -> str:
+        if completed_runs < 1:
+            return "no completed runs"
+        if self.observed_runs == 0:
+            return "consistently absent"
+        if self.runs_missing(completed_runs):
+            return "intermittently missing"
+        if self.skipped and (self.passed or self.failed):
+            return "intermittently skipped"
+        if self.skipped:
+            return "skipped in every completed run"
+        return "present in every completed run"
+
+    @property
     def classification(self) -> str:
         if self.executed == 0:
             return "not evaluated"
@@ -79,6 +99,14 @@ class DetectionRun:
     minimum_observations: int = 2
     comparison_session_id: str | None = None
     previous_summaries: Dict[str, TestSummary] = field(default_factory=dict)
+
+    @property
+    def runs_without_test_results(self) -> int:
+        return sum(
+            1
+            for run in self.run_details
+            if run.execution_error is None and not run.tests
+        )
 
 
 def aggregate_results(

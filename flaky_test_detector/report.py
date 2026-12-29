@@ -38,7 +38,9 @@ def render_report(run: DetectionRun) -> str:
         rows.append(
             "<tr>"
             "<td>{}</td><td><span class=\"badge {}\">{}</span></td>"
-            "<td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1f}%</td><td>{}</td>"
+            "<td><span class=\"badge status-{}\">{}</span></td>"
+            "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>"
+            "<td>{}/{}</td><td>{:.1f}%</td><td>{}</td>"
             "</tr>".format(
                 html.escape(summary.test_id),
                 classification.replace(" ", "-"),
@@ -49,12 +51,17 @@ def render_report(run: DetectionRun) -> str:
                 summary.failed,
                 summary.skipped,
                 summary.executed,
+                summary.runs_missing(run.completed_runs),
+                run.completed_runs,
                 summary.failure_rate * 100,
                 html.escape(historical_status(run, summary)),
             )
         )
     if not rows:
-        rows.append('<tr><td colspan="8" class="empty">No test results were collected.</td></tr>')
+        rows.append(
+            '<tr><td colspan="10" class="empty">No test results were collected '
+            'across {} completed runs.</td></tr>'.format(run.completed_runs)
+        )
 
     run_status = "Complete" if not run.execution_error else "Incomplete"
     error_block = ""
@@ -102,6 +109,10 @@ def render_report(run: DetectionRun) -> str:
     .broken {{ background: #ffebe9; color: #a40e26; }}
     .not-evaluated {{ background: #eaeef2; color: #57606a; }}
     .insufficient-data {{ background: #eaeef2; color: #57606a; }}
+    .status-present-in-every-completed-run {{ background: #dafbe1; color: #116329; }}
+    .status-intermittently-missing, .status-intermittently-skipped {{ background: #fff8c5; color: #7d4e00; }}
+    .status-consistently-absent, .status-no-completed-runs {{ background: #eaeef2; color: #57606a; }}
+    .status-skipped-in-every-completed-run {{ background: #eaeef2; color: #57606a; }}
     .error {{ background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }}
     .empty {{ color: #57606a; text-align: center; }}
     @media (max-width: 680px) {{ main {{ margin-top: 20px; padding: 0 10px; }} th, td {{ padding: 9px 7px; }} }}
@@ -114,10 +125,11 @@ def render_report(run: DetectionRun) -> str:
 {error_block}
     <div class="card">
       <table>
-        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Observed</th><th>Failure rate</th><th>Compared with previous</th></tr></thead>
+        <thead><tr><th>Test</th><th>Classification</th><th>Observation status</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Executed</th><th>Missing runs</th><th>Failure rate</th><th>Compared with previous</th></tr></thead>
         <tbody>{rows}</tbody>
       </table>
     </div>
+    <p class="meta">Completed runs without any test results: {runs_without_test_results}</p>
     <p class="meta">A flaky classification requires at least {minimum_observations} non-skipped observations. Rates use failed / (passed + failed); skipped observations are excluded.</p>
     {comparison_note}
     <h2>Run details</h2>
@@ -135,6 +147,7 @@ def render_report(run: DetectionRun) -> str:
         completed=run.completed_runs,
         requested=run.requested_runs,
         seed=run.base_seed,
+        runs_without_test_results=run.runs_without_test_results,
         minimum_observations=run.minimum_observations,
         comparison_note=(
             '<p class="meta">Comparison session: {}</p>'.format(
