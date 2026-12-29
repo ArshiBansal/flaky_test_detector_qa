@@ -9,6 +9,27 @@ from typing import Dict
 from .core import DetectionRun, TestSummary
 
 
+def historical_status(run: DetectionRun, summary: TestSummary) -> str:
+    if run.comparison_session_id is None:
+        return "No prior session"
+    previous = run.previous_summaries.get(summary.test_id)
+    if previous is None:
+        return "Newly flaky" if summary.classification == "flaky" else "New test"
+    if summary.classification == "broken" and previous is not None:
+        if previous.classification == "broken":
+            return "Consistently failing"
+    if summary.classification == "flaky":
+        if previous is None or previous.classification != "flaky":
+            return "Newly flaky"
+        return "Still flaky"
+    if previous is not None and previous.classification == "flaky":
+        if summary.classification == "stable":
+            return "Recovered"
+        if summary.classification in ("broken", "insufficient data", "not evaluated"):
+            return "Still failing" if summary.classification == "broken" else "Insufficient data"
+    return "No change"
+
+
 def render_report(run: DetectionRun) -> str:
     rows = []
     for summary in sorted(run.summaries.values(), key=lambda item: item.test_id.lower()):
@@ -16,7 +37,7 @@ def render_report(run: DetectionRun) -> str:
         rows.append(
             "<tr>"
             "<td>{}</td><td><span class=\"badge {}\">{}</span></td>"
-            "<td>{}</td><td>{}</td><td>{}</td><td>{:.1f}%</td>"
+            "<td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{:.1f}%</td><td>{}</td>"
             "</tr>".format(
                 html.escape(summary.test_id),
                 classification.replace(" ", "-"),
@@ -24,11 +45,13 @@ def render_report(run: DetectionRun) -> str:
                 summary.passed,
                 summary.failed,
                 summary.skipped,
+                summary.executed,
                 summary.failure_rate * 100,
+                html.escape(historical_status(run, summary)),
             )
         )
     if not rows:
-        rows.append('<tr><td colspan="6" class="empty">No test results were collected.</td></tr>')
+        rows.append('<tr><td colspan="8" class="empty">No test results were collected.</td></tr>')
 
     run_status = "Complete" if not run.execution_error else "Incomplete"
     error_block = ""
@@ -75,6 +98,7 @@ def render_report(run: DetectionRun) -> str:
     .flaky {{ background: #fff8c5; color: #7d4e00; }}
     .broken {{ background: #ffebe9; color: #a40e26; }}
     .not-evaluated {{ background: #eaeef2; color: #57606a; }}
+    .insufficient-data {{ background: #eaeef2; color: #57606a; }}
     .error {{ background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }}
     .empty {{ color: #57606a; text-align: center; }}
     @media (max-width: 680px) {{ main {{ margin-top: 20px; padding: 0 10px; }} th, td {{ padding: 9px 7px; }} }}
@@ -84,13 +108,15 @@ def render_report(run: DetectionRun) -> str:
   <main>
     <h1>Flaky Test Detection Report</h1>
     <p class="meta">Status: {status} · Runs: {completed}/{requested} · Base seed: {seed}</p>
-    {error_block}
+{error_block}
     <div class="card">
       <table>
-        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Failure rate</th></tr></thead>
+        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Observed</th><th>Failure rate</th><th>Compared with previous</th></tr></thead>
         <tbody>{rows}</tbody>
       </table>
     </div>
+    <p class="meta">A flaky classification requires at least {minimum_observations} non-skipped observations. Rates use failed / (passed + failed); skipped observations are excluded.</p>
+    {comparison_note}
     <h2>Run details</h2>
     <div class="card">
       <table>
@@ -106,6 +132,14 @@ def render_report(run: DetectionRun) -> str:
         completed=run.completed_runs,
         requested=run.requested_runs,
         seed=run.base_seed,
+        minimum_observations=run.minimum_observations,
+        comparison_note=(
+            '<p class="meta">Comparison session: {}</p>'.format(
+                html.escape(run.comparison_session_id)
+            )
+            if run.comparison_session_id
+            else ""
+        ),
         error_block=error_block,
         rows="\n".join(rows),
         run_rows="\n".join(run_rows),
@@ -120,7 +154,13 @@ def write_report(run: DetectionRun, report_path: Path) -> Path:
 
 
 def summaries_by_classification(run: DetectionRun) -> Dict[str, int]:
-    counts = {"stable": 0, "flaky": 0, "broken": 0, "not evaluated": 0}
+    counts = {
+        "stable": 0,
+        "flaky": 0,
+        "broken": 0,
+        "insufficient data": 0,
+        "not evaluated": 0,
+    }
     for summary in run.summaries.values():
         counts[summary.classification] += 1
     return counts

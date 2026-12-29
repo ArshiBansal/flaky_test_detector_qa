@@ -10,7 +10,7 @@ from typing import Optional, Sequence
 
 from . import __version__
 from .core import DetectionRun, load_detection, run_detection
-from .report import summaries_by_classification, write_report
+from .report import historical_status, summaries_by_classification, write_report
 
 
 def _positive_int(value: str) -> int:
@@ -56,7 +56,11 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser = commands.add_parser(
         "run", help="run repeated-test detection and save a report"
     )
-    run_parser.add_argument("suite", type=Path, help="pytest test file or directory")
+    run_parser.add_argument(
+        "suite",
+        type=Path,
+        help="pytest test file, directory, or node ID (FILE::TEST)",
+    )
     run_parser.add_argument(
         "--python",
         default=sys.executable,
@@ -65,6 +69,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument(
         "--runs", type=_positive_int, default=30, help="number of pytest executions (default: 30)"
+    )
+    run_parser.add_argument(
+        "--min-observations",
+        type=_positive_int,
+        default=2,
+        metavar="N",
+        help="minimum non-skipped observations required to classify a test as flaky (default: 2)",
     )
     run_parser.add_argument(
         "--seed",
@@ -140,7 +151,10 @@ def _test_json(detection: DetectionRun, summary) -> dict:
         "passed": summary.passed,
         "failed": summary.failed,
         "skipped": summary.skipped,
+        "observed": summary.executed,
+        "minimum_observations": summary.minimum_observations,
         "failure_rate": summary.failure_rate,
+        "historical_status": historical_status(detection, summary),
         "observations": observations,
     }
 
@@ -152,6 +166,8 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
         "base_seed": detection.base_seed,
         "requested_runs": detection.requested_runs,
         "completed_runs": detection.completed_runs,
+        "minimum_observations": detection.minimum_observations,
+        "comparison_session_id": detection.comparison_session_id,
         "execution_error": detection.execution_error,
         "classifications": summaries_by_classification(detection),
         "runs": [
@@ -191,7 +207,14 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
     )
     print(
         "Tests: {stable} stable, {flaky} flaky, {broken} broken, "
-        "{not evaluated} not evaluated.".format(**counts)
+        "{insufficient data} insufficient data, {not evaluated} not evaluated.".format(
+            **counts
+        )
+    )
+    print(
+        "Minimum observations for flaky classification: {}.".format(
+            detection.minimum_observations
+        )
     )
     for run in detection.run_details:
         test_count = len(run.tests)
@@ -207,13 +230,15 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
         detection.summaries.values(), key=lambda item: item.test_id.lower()
     ):
         print(
-            "{}: {} (pass {}, fail {}, skip {}, failure rate {:.1f}%)".format(
+            "{}: {} (pass {}, fail {}, skip {}, observed {}, failure rate {:.1f}%, {})".format(
                 summary.test_id,
                 summary.classification,
                 summary.passed,
                 summary.failed,
                 summary.skipped,
+                summary.executed,
                 summary.failure_rate * 100,
+                historical_status(detection, summary),
             )
         )
     print("HTML report: {}".format(report_path))
@@ -261,6 +286,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 seed=arguments.seed,
                 timeout=arguments.timeout,
                 python_executable=arguments.python,
+                minimum_observations=arguments.min_observations,
             )
             report_path = write_report(detection, arguments.report)
             if arguments.json:
