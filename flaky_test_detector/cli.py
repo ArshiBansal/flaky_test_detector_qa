@@ -1,13 +1,15 @@
 """Command-line interface for flaky test detection."""
 
 import argparse
+import json
 import math
 import sqlite3
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from .core import run_detection
+from . import __version__
+from .core import DetectionRun, load_detection, run_detection
 from .report import summaries_by_classification, write_report
 
 
@@ -31,22 +33,39 @@ def _positive_float(value: str) -> float:
     return parsed
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="flaky",
-        description="Detect flaky pytest tests by running a suite repeatedly.",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
-    run_parser = commands.add_parser("run", help="run repeated-test detection")
-    run_parser.add_argument("suite", type=Path, help="pytest test file or directory")
-    run_parser.add_argument("--runs", type=_positive_int, default=30)
-    run_parser.add_argument("--seed", type=int, help="base seed for reproducible runs")
-    run_parser.add_argument(
+def _database_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "--db",
         type=Path,
         default=Path(".flaky") / "results.sqlite3",
         help="SQLite results database (default: .flaky/results.sqlite3)",
     )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="flaky",
+        description="Detect flaky pytest tests through repeatable, seeded runs.",
+        epilog="Run 'flaky COMMAND --help' for command-specific options.",
+    )
+    parser.add_argument(
+        "--version", action="version", version="%(prog)s {}".format(__version__)
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    run_parser = commands.add_parser(
+        "run", help="run repeated-test detection and save a report"
+    )
+    run_parser.add_argument("suite", type=Path, help="pytest test file or directory")
+    run_parser.add_argument(
+        "--runs", type=_positive_int, default=30, help="number of pytest executions (default: 30)"
+    )
+    run_parser.add_argument(
+        "--seed",
+        type=int,
+        help="base seed; the value is stored and each run increments it by one",
+    )
+    _database_argument(run_parser)
     run_parser.add_argument(
         "--report",
         type=Path,
@@ -58,30 +77,109 @@ def build_parser() -> argparse.ArgumentParser:
         type=_positive_float,
         help="maximum seconds allowed for each pytest run",
     )
+    run_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print structured JSON including per-run and per-test observations",
+    )
+    run_parser.add_argument(
+        "--fail-on",
+        choices=("flaky", "broken", "any"),
+        help="exit 1 when flaky, broken, or either classification is found",
+    )
+
+    history_parser = commands.add_parser(
+        "history", help="list recent detection sessions saved in SQLite"
+    )
+    _database_argument(history_parser)
+    history_parser.add_argument(
+        "--limit", type=_positive_int, default=10, help="maximum sessions to show (default: 10)"
+    )
+
+    report_parser = commands.add_parser(
+        "report", help="write an HTML report from a saved session"
+    )
+    report_parser.add_argument(
+        "session_id",
+        nargs="?",
+        help="session ID to report; defaults to the most recent session",
+    )
+    _database_argument(report_parser)
+    report_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("flaky-report.html"),
+        help="HTML report output path (default: flaky-report.html)",
+    )
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = build_parser()
-    arguments = parser.parse_args(argv)
-    if arguments.command != "run":
-        parser.error("unknown command")
-    try:
-        detection = run_detection(
-            suite=arguments.suite,
-            runs=arguments.runs,
-            database=arguments.db,
-            seed=arguments.seed,
-            timeout=arguments.timeout,
-        )
-        report_path = write_report(detection, arguments.report)
-    except (OSError, ValueError, sqlite3.Error) as error:
-        print("flaky: {}".format(error), file=sys.stderr)
-        return 2
+def _test_json(detection: DetectionRun, summary) -> dict:
+    observations = []
+    for run in detection.run_details:
+        for result in run.tests:
+            if result.test_id == summary.test_id:
+                observations.append(
+                    {
+                        "run": run.run_number,
+                        "seed": run.seed,
+                        "outcome": result.outcome,
+                        "duration_seconds": result.duration,
+                        "message": result.message,
+                    }
+                )
+    return {
+        "test_id": summary.test_id,
+        "classification": summary.classification,
+        "passed": summary.passed,
+        "failed": summary.failed,
+        "skipped": summary.skipped,
+        "failure_rate": summary.failure_rate,
+        "observations": observations,
+    }
 
+
+def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
+    return {
+        "session_id": detection.session_id,
+        "suite": detection.suite_path,
+        "base_seed": detection.base_seed,
+        "requested_runs": detection.requested_runs,
+        "completed_runs": detection.completed_runs,
+        "execution_error": detection.execution_error,
+        "classifications": summaries_by_classification(detection),
+        "runs": [
+            {
+                "run": run.run_number,
+                "seed": run.seed,
+                "return_code": run.return_code,
+                "execution_error": run.execution_error,
+                "tests": [
+                    {
+                        "test_id": result.test_id,
+                        "outcome": result.outcome,
+                        "duration_seconds": result.duration,
+                        "message": result.message,
+                    }
+                    for result in run.tests
+                ],
+            }
+            for run in detection.run_details
+        ],
+        "tests": [
+            _test_json(detection, summary)
+            for summary in sorted(
+                detection.summaries.values(), key=lambda item: item.test_id.lower()
+            )
+        ],
+        "html_report": str(report_path),
+    }
+
+
+def _print_detection(detection: DetectionRun, report_path: Path, database: Path) -> None:
     counts = summaries_by_classification(detection)
     print(
-        "Completed {}/{} runs (seed {}).".format(
+        "Completed {}/{} runs (base seed {}).".format(
             detection.completed_runs, detection.requested_runs, detection.base_seed
         )
     )
@@ -89,9 +187,105 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "Tests: {stable} stable, {flaky} flaky, {broken} broken, "
         "{not evaluated} not evaluated.".format(**counts)
     )
+    for run in detection.run_details:
+        test_count = len(run.tests)
+        status = "error: {}".format(run.execution_error) if run.execution_error else (
+            "pytest exit {}".format(run.return_code)
+        )
+        print(
+            "Run {} (seed {}): {} tests, {}".format(
+                run.run_number, run.seed, test_count, status
+            )
+        )
+    for summary in sorted(
+        detection.summaries.values(), key=lambda item: item.test_id.lower()
+    ):
+        print(
+            "{}: {} (pass {}, fail {}, skip {}, failure rate {:.1f}%)".format(
+                summary.test_id,
+                summary.classification,
+                summary.passed,
+                summary.failed,
+                summary.skipped,
+                summary.failure_rate * 100,
+            )
+        )
     print("HTML report: {}".format(report_path))
-    print("SQLite results: {}".format(arguments.db.expanduser().resolve()))
-    if detection.execution_error:
-        print("Detection could not complete: {}".format(detection.execution_error), file=sys.stderr)
+    print("SQLite results: {}".format(database))
+
+
+def _print_history(database: Path, limit: int) -> None:
+    with sqlite3.connect(str(database.expanduser().resolve())) as connection:
+        rows = connection.execute(
+            """SELECT sessions.session_id, sessions.suite_path, sessions.base_seed,
+                      sessions.requested_runs, sessions.started_at, sessions.status,
+                      COUNT(runs.run_id)
+               FROM sessions LEFT JOIN runs USING (session_id)
+               GROUP BY sessions.session_id
+               ORDER BY sessions.started_at DESC LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    if not rows:
+        print("No detection sessions found.")
+        return
+    print("Session ID | Status | Runs | Base seed | Started | Suite")
+    for session_id, suite, seed, requested, started, status, run_count in rows:
+        print(
+            "{} | {} | {}/{} | {} | {} | {}".format(
+                session_id,
+                status,
+                run_count,
+                requested,
+                seed,
+                started,
+                suite,
+            )
+        )
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = build_parser()
+    arguments = parser.parse_args(argv)
+    try:
+        if arguments.command == "run":
+            detection = run_detection(
+                suite=arguments.suite,
+                runs=arguments.runs,
+                database=arguments.db,
+                seed=arguments.seed,
+                timeout=arguments.timeout,
+            )
+            report_path = write_report(detection, arguments.report)
+            if arguments.json:
+                print(json.dumps(_detection_json(detection, report_path), sort_keys=True))
+            else:
+                _print_detection(
+                    detection, report_path, arguments.db.expanduser().resolve()
+                )
+            if detection.execution_error:
+                print(
+                    "Detection could not complete: {}".format(detection.execution_error),
+                    file=sys.stderr,
+                )
+                return 2
+            counts = summaries_by_classification(detection)
+            if arguments.fail_on == "flaky" and counts["flaky"]:
+                return 1
+            if arguments.fail_on == "broken" and counts["broken"]:
+                return 1
+            if arguments.fail_on == "any" and (counts["flaky"] or counts["broken"]):
+                return 1
+            return 0
+        if arguments.command == "history":
+            _print_history(arguments.db, arguments.limit)
+            return 0
+        if arguments.command == "report":
+            detection = load_detection(arguments.db, arguments.session_id)
+            report_path = write_report(detection, arguments.output)
+            print("HTML report: {}".format(report_path))
+            return 0
+        parser.error("unknown command")
+    except (OSError, ValueError, sqlite3.Error) as error:
+        print("flaky: {}".format(error), file=sys.stderr)
         return 2
-    return 0
+    return 2

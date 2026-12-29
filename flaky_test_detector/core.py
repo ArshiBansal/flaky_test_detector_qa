@@ -235,6 +235,17 @@ class DetectionRun:
     completed_runs: int
     summaries: Dict[str, TestSummary] = field(default_factory=dict)
     execution_error: Optional[str] = None
+    run_details: List["RunDetail"] = field(default_factory=list)
+    suite_path: str = ""
+
+
+@dataclass
+class RunDetail:
+    run_number: int
+    seed: int
+    return_code: Optional[int]
+    tests: List[TestResult] = field(default_factory=list)
+    execution_error: Optional[str] = None
 
 
 def run_detection(
@@ -259,6 +270,7 @@ def run_detection(
     initialize_database(database)
     _create_session(database, session_id, suite, base_seed, runs)
     all_results: List[Sequence[TestResult]] = []
+    run_details: List[RunDetail] = []
     completed_runs = 0
     execution_error: Optional[str] = None
     package_root = str(Path(__file__).resolve().parent.parent)
@@ -330,6 +342,15 @@ def run_detection(
             execution_error if execution_error else None,
             run_results,
         )
+        run_details.append(
+            RunDetail(
+                run_number=run_number,
+                seed=run_seed,
+                return_code=return_code,
+                tests=list(run_results),
+                execution_error=execution_error,
+            )
+        )
         if execution_error:
             break
         all_results.append(run_results)
@@ -344,4 +365,67 @@ def run_detection(
         completed_runs=completed_runs,
         summaries=aggregate_results(all_results),
         execution_error=execution_error,
+        run_details=run_details,
+        suite_path=str(suite),
+    )
+
+
+def load_detection(database: Path, session_id: Optional[str] = None) -> DetectionRun:
+    """Load a persisted detection session, defaulting to the most recent one."""
+    database = database.expanduser().resolve()
+    with _connect(database) as connection:
+        if session_id is None:
+            session = connection.execute(
+                """SELECT session_id, suite_path, base_seed, requested_runs
+                   FROM sessions ORDER BY started_at DESC LIMIT 1"""
+            ).fetchone()
+        else:
+            session = connection.execute(
+                """SELECT session_id, suite_path, base_seed, requested_runs
+                   FROM sessions WHERE session_id = ?""",
+                (session_id,),
+            ).fetchone()
+        if session is None:
+            raise ValueError(
+                "No detection session found{}".format(
+                    " for ID {}".format(session_id) if session_id else ""
+                )
+            )
+        stored_session_id, suite_path, base_seed, requested_runs = session
+        rows = connection.execute(
+            """SELECT runs.run_number, runs.seed, runs.return_code,
+                      runs.execution_error, test_results.test_id,
+                      test_results.classname, test_results.test_name,
+                      test_results.outcome, test_results.duration,
+                      test_results.message
+               FROM runs LEFT JOIN test_results USING (run_id)
+               WHERE runs.session_id = ?
+               ORDER BY runs.run_number, test_results.test_id""",
+            (stored_session_id,),
+        ).fetchall()
+
+    run_details: List[RunDetail] = []
+    for row in rows:
+        run_number, run_seed, return_code, run_error = row[:4]
+        if not run_details or run_details[-1].run_number != run_number:
+            run_details.append(
+                RunDetail(run_number, run_seed, return_code, execution_error=run_error)
+            )
+        if row[4] is not None:
+            run_details[-1].tests.append(TestResult(*row[4:]))
+
+    test_summaries = aggregate_results([item.tests for item in run_details])
+    execution_error = next(
+        (item.execution_error for item in run_details if item.execution_error), None
+    )
+    completed_runs = sum(1 for item in run_details if item.execution_error is None)
+    return DetectionRun(
+        session_id=stored_session_id,
+        base_seed=base_seed,
+        requested_runs=requested_runs,
+        completed_runs=completed_runs,
+        summaries=test_summaries,
+        execution_error=execution_error,
+        run_details=run_details,
+        suite_path=suite_path,
     )

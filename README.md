@@ -29,7 +29,7 @@ Or, after installation:
 flaky run tests/ --runs 30
 ```
 
-The command runs pytest in a fresh subprocess for every iteration. Each iteration gets a different seed, printed in the summary and persisted with its results. The seed randomizes collection order; the detector also seeds Python's `random` module separately for each test. Set `--seed` to make the sequence reproducible.
+The command runs pytest in a fresh subprocess for every iteration. Each iteration gets a different seed, printed in the summary and persisted with its results. The seed randomizes collection order; the detector also seeds Python's `random` module separately for each test. Set `--seed` to replay the same seed sequence.
 
 ```shell
 python flaky.py run sample_tests/ --runs 10 --seed 20
@@ -37,6 +37,8 @@ python flaky.py run sample_tests/ --runs 10 --seed 20
 
 The sample suite contains one stable test and one intentionally seed-sensitive test. It should produce a flaky classification over multiple runs.
 `sample_report.html` is an example report generated from that sample suite.
+
+Reproducibility is best-effort: use the same project, Python and pytest versions, dependencies, environment, and base seed. The plugin controls pytest collection order and Python's `random` module, but cannot seed every third-party random generator or eliminate nondeterminism caused by time, network services, concurrency, operating-system scheduling, or external state.
 
 Options:
 
@@ -47,6 +49,22 @@ Options:
 | `--db PATH` | `.flaky/results.sqlite3` | SQLite database for run history |
 | `--report PATH` | `flaky-report.html` | Standalone HTML report |
 | `--timeout SECONDS` | No timeout | Maximum time allowed for each pytest execution |
+| `--json` | Off | Print per-run and per-test observations as JSON |
+| `--fail-on flaky\|broken\|any` | Off | Exit with status 1 when the selected classification is found |
+
+By default, finding flaky or broken tests remains informational and exits successfully. Use `--fail-on flaky` or `--fail-on any` in CI when detections should fail the job. Execution errors still exit with status 2. JSON is written to standard output; diagnostics are written to standard error.
+
+```shell
+# Machine-readable detail and a CI gate
+flaky run tests/ --runs 30 --seed 20 --json --fail-on any
+
+# Browse saved sessions, then recreate a report from one
+flaky history --db .flaky/results.sqlite3
+flaky report --db .flaky/results.sqlite3
+flaky report SESSION_ID --db .flaky/results.sqlite3 --output prior-run.html
+```
+
+`flaky --version` prints the installed CLI version, and `flaky COMMAND --help` shows command-specific options.
 
 Tests are classified from the non-skipped observations in the current detection session:
 
@@ -59,7 +77,7 @@ Failure rate is `failed / (passed + failed)`; skipped tests are excluded. Findin
 
 ## Database
 
-The SQLite database records each detection session, each iteration's seed and pytest exit code, and each individual test result, duration, and message. Use a separate `--db` path when running concurrent detection processes against different suites.
+The SQLite database is local to the selected `--db` path (by default `.flaky/results.sqlite3`) and records each detection session, each iteration's seed and pytest exit code, and each individual test result, duration, and message. Reports and database files stay on the machine unless you explicitly share them. Use a separate `--db` path when running concurrent detection processes against different suites.
 
 ## Development and CI
 
@@ -69,4 +87,4 @@ Run the unit tests with:
 python -m pytest tests/ -q
 ```
 
-The GitHub Actions workflow runs on pushes, pull requests, and manual dispatch. It runs the unit tests, detects results in the sample suite, and uploads `flaky-report.html` as a workflow artifact.
+The GitHub Actions workflow runs on pushes, pull requests, and manual dispatch. It runs the unit tests, detects results in the sample suite, and uploads `flaky-report.html` as a workflow artifact. Add `--fail-on any` to a detection command in CI to make flaky or broken classifications fail the job; omit it to keep detection informational.
