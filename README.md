@@ -35,6 +35,8 @@ The command runs pytest in a fresh subprocess for every iteration. Each iteratio
 python flaky.py run sample_tests/ --runs 10 --seed 20
 ```
 
+Use `--python` to run pytest with the Python executable from the target project's environment, for example `flaky run tests/ --python .venv\Scripts\python.exe` on Windows. The default is the same interpreter running `flaky`.
+
 The sample suite contains one stable test and one intentionally seed-sensitive test. It should produce a flaky classification over multiple runs.
 `sample_report.html` is an example report generated from that sample suite.
 
@@ -44,6 +46,7 @@ Options:
 
 | Option | Default | Description |
 |---|---|---|
+| `--python PATH` | Current interpreter | Python executable used to run pytest |
 | `--runs N` | `30` | Number of pytest executions; must be positive |
 | `--seed N` | Random | Reproducible base seed |
 | `--db PATH` | `.flaky/results.sqlite3` | SQLite database for run history |

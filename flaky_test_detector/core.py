@@ -254,6 +254,7 @@ def run_detection(
     database: Path,
     seed: Optional[int] = None,
     timeout: Optional[float] = None,
+    python_executable: Optional[str] = None,
 ) -> DetectionRun:
     """Run pytest repeatedly, persist each run, and return aggregated results."""
     suite = suite.expanduser().resolve()
@@ -289,7 +290,7 @@ def run_detection(
                 os.pathsep + old_pythonpath if old_pythonpath else ""
             )
             command = [
-                sys.executable,
+                python_executable if python_executable is not None else sys.executable,
                 "-m",
                 "pytest",
                 str(suite),

@@ -11,7 +11,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from flaky_test_detector.cli import _positive_float, main
+from flaky_test_detector.cli import _positive_float, build_parser, main
 from flaky_test_detector.core import DetectionRun, TestSummary as ResultSummary
 
 
@@ -24,6 +24,13 @@ class PositiveFloatTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(argparse.ArgumentTypeError):
                     _positive_float(value)
+
+
+class PythonArgumentTests(unittest.TestCase):
+    def test_defaults_to_the_current_interpreter(self):
+        arguments = build_parser().parse_args(["run", "tests"])
+
+        self.assertEqual(arguments.python, sys.executable)
 
 
 class CliErrorHandlingTests(unittest.TestCase):
@@ -47,6 +54,20 @@ class CliErrorHandlingTests(unittest.TestCase):
         ), redirect_stdout(StringIO()):
             self.assertEqual(main(["run", "tests"]), 0)
             self.assertEqual(main(["run", "tests", "--fail-on", "flaky"]), 1)
+
+    def test_run_forwards_the_selected_python_executable(self):
+        detection = DetectionRun("session", 1, 1, 1)
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ) as run_detection, patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(StringIO()):
+            result = main(["run", "tests", "--python", "project-python"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            run_detection.call_args.kwargs["python_executable"], "project-python"
+        )
 
 
 class CliIntegrationTests(unittest.TestCase):

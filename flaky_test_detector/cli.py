@@ -58,6 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     run_parser.add_argument("suite", type=Path, help="pytest test file or directory")
     run_parser.add_argument(
+        "--python",
+        default=sys.executable,
+        metavar="PATH",
+        help="Python executable used to run pytest (default: current interpreter)",
+    )
+    run_parser.add_argument(
         "--runs", type=_positive_int, default=30, help="number of pytest executions (default: 30)"
     )
     run_parser.add_argument(
@@ -254,6 +260,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 database=arguments.db,
                 seed=arguments.seed,
                 timeout=arguments.timeout,
+                python_executable=arguments.python,
             )
             report_path = write_report(detection, arguments.report)
             if arguments.json:
