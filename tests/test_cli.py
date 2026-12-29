@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
@@ -17,7 +17,13 @@ from flaky_test_detector.cli import (
     build_parser,
     main,
 )
-from flaky_test_detector.core import DetectionRun, TestSummary as ResultSummary
+from flaky_test_detector.core import (
+    DetectionRun,
+    RunDetail,
+    TestResult as ResultRecord,
+    TestSummary as ResultSummary,
+    initialize_database,
+)
 
 
 class PositiveFloatTests(unittest.TestCase):
@@ -39,6 +45,28 @@ class PythonArgumentTests(unittest.TestCase):
 
 
 class CliErrorHandlingTests(unittest.TestCase):
+    def test_oversized_seed_is_reported_without_traceback(self):
+        stderr = StringIO()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            database = Path(temporary_directory) / "results.sqlite3"
+            with redirect_stderr(stderr):
+                result = main(
+                    [
+                        "run",
+                        "sample_tests",
+                        "--seed",
+                        str(2**63),
+                        "--db",
+                        str(database),
+                    ]
+                )
+
+            self.assertFalse(database.exists())
+
+        self.assertEqual(result, 2)
+        self.assertIn("flaky: Seed must fit in a signed 64-bit integer", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
+
     def test_sqlite_errors_use_flaky_error_response(self):
         stderr = StringIO()
         with patch(
@@ -50,6 +78,70 @@ class CliErrorHandlingTests(unittest.TestCase):
 
         self.assertEqual(result, 2)
         self.assertEqual(stderr.getvalue(), "flaky: database is locked\n")
+
+    def test_history_reports_no_sessions_for_missing_or_empty_database(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            missing_database = root / "missing.sqlite3"
+            empty_database = root / "empty.sqlite3"
+            empty_database.touch()
+
+            for database in (missing_database, empty_database):
+                with self.subTest(database=database.name):
+                    stdout = StringIO()
+                    stderr = StringIO()
+                    with redirect_stdout(stdout), redirect_stderr(stderr):
+                        result = main(["history", "--db", str(database)])
+
+                    self.assertEqual(result, 0)
+                    self.assertEqual(stdout.getvalue(), "No detection sessions found.\n")
+                    self.assertEqual(stderr.getvalue(), "")
+            self.assertFalse(missing_database.exists())
+
+    def test_report_marks_interrupted_session_without_run_as_incomplete(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            database = root / "running.sqlite3"
+            session_id = "interrupted-session"
+            initialize_database(database)
+            with closing(sqlite3.connect(str(database))) as connection:
+                connection.execute(
+                    """INSERT INTO sessions
+                       (session_id, suite_path, base_seed, requested_runs,
+                        minimum_observations, started_at, status)
+                       VALUES (?, ?, ?, ?, ?, ?, 'running')""",
+                    (
+                        session_id,
+                        "tests/",
+                        17,
+                        3,
+                        2,
+                        "2026-12-29T00:00:00+00:00",
+                    ),
+                )
+                connection.commit()
+            report_path = root / "interrupted.html"
+            stdout = StringIO()
+            stderr = StringIO()
+
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                result = main(
+                    [
+                        "report",
+                        session_id,
+                        "--db",
+                        str(database),
+                        "--output",
+                        str(report_path),
+                    ]
+                )
+
+            report = report_path.read_text(encoding="utf-8")
+
+        self.assertEqual(result, 0, stderr.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+        self.assertIn("Status: Incomplete", report)
+        self.assertIn("persisted session status: running", report)
 
     def test_findings_remain_informational_unless_a_gate_is_requested(self):
         flaky = ResultSummary("suite::test_flaky", "suite", "test_flaky", passed=1, failed=1)
@@ -113,6 +205,27 @@ class CliErrorHandlingTests(unittest.TestCase):
             payload["tests"][0]["observation_status"], "intermittently missing"
         )
         self.assertEqual(payload["runs_without_test_results"], 0)
+
+    def test_json_marks_partial_observations_from_incomplete_runs(self):
+        result = ResultRecord("suite::test", "suite", "test", "passed", 0.1)
+        summary = ResultSummary("suite::test", "suite", "test")
+        detection = DetectionRun(
+            "session",
+            1,
+            2,
+            0,
+            {summary.test_id: summary},
+            execution_error="pytest timed out",
+            run_details=[
+                RunDetail(1, 1, None, [result], execution_error="pytest timed out")
+            ],
+        )
+
+        payload = _detection_json(detection, Path("report.html"))
+
+        self.assertEqual(payload["tests"][0]["observed"], 0)
+        self.assertEqual(payload["tests"][0]["observations"][0]["outcome"], "passed")
+        self.assertFalse(payload["tests"][0]["observations"][0]["completed"])
 
 
 class CliIntegrationTests(unittest.TestCase):

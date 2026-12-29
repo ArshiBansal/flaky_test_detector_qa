@@ -46,6 +46,19 @@ class ParseJUnitTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].outcome, "passed")
 
+    def test_normalizes_invalid_and_non_finite_durations(self):
+        xml = """<testsuite>
+          <testcase classname="suite" name="not-a-number" time="invalid" />
+          <testcase classname="suite" name="infinite" time="1e9999" />
+          <testcase classname="suite" name="negative" time="-1" />
+        </testsuite>"""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "durations.xml"
+            path.write_text(xml, encoding="utf-8")
+            results = parse_junit(path)
+
+        self.assertEqual([result.duration for result in results], [0.0, 0.0, 0.0])
+
 
 class AggregateResultsTests(unittest.TestCase):
     def test_classifies_tests_and_excludes_skips_from_failure_rate(self):

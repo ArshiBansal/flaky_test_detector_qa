@@ -1,7 +1,7 @@
 import unittest
 
 from flaky_test_detector.core import DetectionRun, TestSummary as ResultSummary
-from flaky_test_detector.report import render_report
+from flaky_test_detector.report import historical_status, render_report
 
 
 class ReportTests(unittest.TestCase):
@@ -45,6 +45,21 @@ class ReportTests(unittest.TestCase):
         run.summaries = {previous.test_id: previous}
         run.previous_summaries = {previous.test_id: previous}
         self.assertIn("Consistently failing", render_report(run))
+
+    def test_broken_test_that_becomes_stable_is_reported_as_recovered(self):
+        current = ResultSummary("suite::test", "suite", "test", passed=2)
+        previous = ResultSummary("suite::test", "suite", "test", failed=2)
+        run = DetectionRun(
+            "current",
+            12,
+            2,
+            2,
+            {current.test_id: current},
+            comparison_session_id="previous",
+            previous_summaries={previous.test_id: previous},
+        )
+
+        self.assertEqual(historical_status(run, current), "Recovered")
 
     def test_incomplete_report_explains_execution_error(self):
         run = DetectionRun("session", 12, 2, 1, execution_error="pytest timed out")

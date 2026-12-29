@@ -11,6 +11,65 @@ from flaky_test_detector.report import historical_status
 
 
 class RunnerTests(unittest.TestCase):
+    def test_rejects_integer_values_that_sqlite_cannot_store(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+            oversized = 2**63
+
+            invalid_options = (
+                {"seed": oversized},
+                {"runs": oversized},
+                {"minimum_observations": oversized},
+            )
+            for index, options in enumerate(invalid_options):
+                with self.subTest(options=options):
+                    with self.assertRaisesRegex(ValueError, "signed 64-bit"):
+                        run_detection(
+                            suite,
+                            options.get("runs", 1),
+                            root / "rejected-{}.sqlite3".format(index),
+                            seed=options.get("seed"),
+                            minimum_observations=options.get(
+                                "minimum_observations", 2
+                            ),
+                        )
+
+            self.assertFalse(any(root.glob("rejected-*.sqlite3")))
+
+    def test_rejects_seed_sequences_that_overflow_sqlite_integer_storage(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+            database = root / "overflow.sqlite3"
+
+            with self.assertRaisesRegex(ValueError, "Final run seed.*signed 64-bit"):
+                run_detection(suite, 2, database, seed=2**63 - 1)
+
+            self.assertFalse(database.exists())
+
+    def test_rejects_non_finite_timeouts_before_creating_database(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+
+            for timeout in (
+                float("nan"),
+                float("inf"),
+                float("-inf"),
+                10**1000,
+            ):
+                with self.subTest(timeout=timeout):
+                    with self.assertRaisesRegex(ValueError, "finite number"):
+                        run_detection(
+                            suite, 1, root / "timeout.sqlite3", timeout=timeout
+                        )
+
+            self.assertFalse((root / "timeout.sqlite3").exists())
+
     def test_existing_database_is_migrated_with_default_threshold(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             database = Path(temporary_directory) / "legacy.sqlite3"
@@ -109,10 +168,11 @@ class RunnerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             suite = root / "test_replay.py"
+            replay_seed = 2**40 + 73
             suite.write_text(
                 "import os\n"
                 "def test_selected():\n"
-                "    assert os.environ['FLAKY_TEST_SEED'] == '73'\n"
+                f"    assert os.environ['FLAKY_TEST_SEED'] == '{replay_seed}'\n"
                 "def test_not_selected():\n"
                 "    assert False\n",
                 encoding="utf-8",
@@ -123,7 +183,7 @@ class RunnerTests(unittest.TestCase):
                 Path("{}::test_selected".format(suite)),
                 1,
                 database,
-                seed=73,
+                seed=replay_seed,
             )
 
             self.assertIsNone(detection.execution_error)
@@ -149,8 +209,27 @@ class RunnerTests(unittest.TestCase):
             finally:
                 connection.close()
 
-            self.assertEqual(stored_seed, 73)
+            self.assertEqual(stored_seed, replay_seed)
             self.assertEqual(stored_results, 1)
+
+    def test_absolute_suite_uses_its_project_working_directory(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_relative_data.py"
+            (root / "expected.txt").write_text("project data", encoding="utf-8")
+            suite.write_text(
+                "from pathlib import Path\n"
+                "def test_reads_project_relative_data():\n"
+                "    assert Path('expected.txt').read_text() == 'project data'\n",
+                encoding="utf-8",
+            )
+
+            detection = run_detection(
+                suite, 1, root / "results.sqlite3", seed=1
+            )
+
+        self.assertIsNone(detection.execution_error)
+        self.assertEqual(detection.completed_runs, 1)
 
     def test_detection_compares_with_the_latest_earlier_completed_session(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
