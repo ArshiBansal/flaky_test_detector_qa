@@ -36,6 +36,23 @@ def render_report(run: DetectionRun) -> str:
         error_block = '<div class="error">{}</div>'.format(
             html.escape(run.execution_error)
         )
+    run_rows = []
+    for detail in run.run_details:
+        result = (
+            "error: {}".format(detail.execution_error)
+            if detail.execution_error
+            else "pytest exit {}".format(detail.return_code)
+        )
+        run_rows.append(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+                detail.run_number,
+                detail.seed,
+                len(detail.tests),
+                html.escape(result),
+            )
+        )
+    if not run_rows:
+        run_rows.append('<tr><td colspan="4" class="empty">No run details available.</td></tr>')
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -74,6 +91,13 @@ def render_report(run: DetectionRun) -> str:
         <tbody>{rows}</tbody>
       </table>
     </div>
+    <h2>Run details</h2>
+    <div class="card">
+      <table>
+        <thead><tr><th>Run</th><th>Seed</th><th>Tests</th><th>Result</th></tr></thead>
+        <tbody>{run_rows}</tbody>
+      </table>
+    </div>
   </main>
 </body>
 </html>
@@ -84,6 +108,7 @@ def render_report(run: DetectionRun) -> str:
         seed=run.base_seed,
         error_block=error_block,
         rows="\n".join(rows),
+        run_rows="\n".join(run_rows),
     )
 
 
