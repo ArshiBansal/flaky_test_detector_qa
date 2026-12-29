@@ -47,6 +47,23 @@ def _pytest_target(target: Path) -> tuple[Path, str]:
     return suite, pytest_target
 
 
+def _pytest_working_directory(suite: Path) -> Path:
+    directory = suite if suite.is_dir() else suite.parent
+    project_markers = (
+        ".git",
+        "pytest.ini",
+        ".pytest.ini",
+        "pyproject.toml",
+        "tox.ini",
+        "setup.cfg",
+        "setup.py",
+    )
+    for candidate in (directory, *directory.parents):
+        if any((candidate / marker).exists() for marker in project_markers):
+            return candidate
+    return directory
+
+
 def run_detection(
     suite: Path,
     runs: int,
@@ -76,6 +93,7 @@ def run_detection(
         _validate_sqlite_integer(seed, "Seed")
 
     base_seed = seed if seed is not None else secrets.randbelow(2**31)
+    _validate_sqlite_integer(base_seed + runs - 1, "Final run seed")
     session_id = str(uuid.uuid4())
     initialize_database(database)
     _create_session(
@@ -85,9 +103,10 @@ def run_detection(
     completed_runs = 0
     execution_error: Optional[str] = None
     package_root = str(Path(__file__).resolve().parent.parent)
+    pytest_cwd = _pytest_working_directory(suite_path)
 
     for run_number in range(1, runs + 1):
-        run_seed = (base_seed + run_number - 1) % (2**32)
+        run_seed = base_seed + run_number - 1
         started_at = _now()
         run_results: list[TestResult] = []
         return_code: Optional[int] = None
@@ -112,7 +131,7 @@ def run_detection(
             try:
                 process = subprocess.run(
                     command,
-                    cwd=str(Path.cwd()),
+                    cwd=str(pytest_cwd),
                     env=environment,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,

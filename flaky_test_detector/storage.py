@@ -160,13 +160,13 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         if session_id is None:
             session = connection.execute(
                 """SELECT session_id, suite_path, base_seed, requested_runs,
-                          minimum_observations, started_at
+                          minimum_observations, started_at, status
                    FROM sessions ORDER BY started_at DESC LIMIT 1"""
             ).fetchone()
         else:
             session = connection.execute(
                 """SELECT session_id, suite_path, base_seed, requested_runs,
-                          minimum_observations, started_at
+                          minimum_observations, started_at, status
                    FROM sessions WHERE session_id = ?""",
                 (session_id,),
             ).fetchone()
@@ -183,6 +183,7 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
             requested_runs,
             minimum_observations,
             started_at,
+            session_status,
         ) = session
         rows = connection.execute(
             """SELECT runs.run_number, runs.seed, runs.return_code,
@@ -259,4 +260,5 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         minimum_observations=minimum_observations,
         comparison_session_id=previous_session_id,
         previous_summaries=previous_summaries,
+        session_status=session_status,
     )

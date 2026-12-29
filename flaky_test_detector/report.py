@@ -22,7 +22,7 @@ def historical_status(run: DetectionRun, summary: TestSummary) -> str:
         if previous is None or previous.classification != "flaky":
             return "Newly flaky"
         return "Still flaky"
-    if previous is not None and previous.classification == "flaky":
+    if previous is not None and previous.classification in ("flaky", "broken"):
         if summary.classification == "stable":
             return "Recovered"
         if summary.classification in ("broken", "insufficient data", "not evaluated"):
@@ -63,11 +63,22 @@ def render_report(run: DetectionRun) -> str:
             'across {} completed runs.</td></tr>'.format(run.completed_runs)
         )
 
-    run_status = "Complete" if not run.execution_error else "Incomplete"
+    run_status = (
+        "Complete"
+        if run.session_status == "complete" and not run.execution_error
+        else "Incomplete"
+    )
     error_block = ""
     if run.execution_error:
         error_block = '<div class="error">{}</div>'.format(
             html.escape(run.execution_error)
+        )
+    elif run.session_status != "complete":
+        error_block = (
+            '<div class="error">Detection session did not finish '
+            '(persisted session status: {}).</div>'.format(
+                html.escape(run.session_status)
+            )
         )
     run_rows = []
     for detail in run.run_details:

@@ -5,6 +5,7 @@ import json
 import math
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -261,16 +262,28 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
 
 
 def _print_history(database: Path, limit: int) -> None:
-    with sqlite3.connect(str(database.expanduser().resolve())) as connection:
-        rows = connection.execute(
-            """SELECT sessions.session_id, sessions.suite_path, sessions.base_seed,
-                      sessions.requested_runs, sessions.started_at, sessions.status,
-                      COUNT(runs.run_id)
-               FROM sessions LEFT JOIN runs USING (session_id)
-               GROUP BY sessions.session_id
-               ORDER BY sessions.started_at DESC LIMIT ?""",
-            (limit,),
-        ).fetchall()
+    database = database.expanduser().resolve()
+    if not database.exists():
+        print("No detection sessions found.")
+        return
+    with closing(sqlite3.connect(str(database))) as connection:
+        has_sessions_table = connection.execute(
+            """SELECT 1 FROM sqlite_master
+               WHERE type = 'table' AND name = 'sessions'"""
+        ).fetchone()
+        rows = (
+            connection.execute(
+                """SELECT sessions.session_id, sessions.suite_path, sessions.base_seed,
+                          sessions.requested_runs, sessions.started_at, sessions.status,
+                          COUNT(runs.run_id)
+                   FROM sessions LEFT JOIN runs USING (session_id)
+                   GROUP BY sessions.session_id
+                   ORDER BY sessions.started_at DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+            if has_sessions_table
+            else []
+        )
     if not rows:
         print("No detection sessions found.")
         return

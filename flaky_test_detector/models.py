@@ -99,6 +99,7 @@ class DetectionRun:
     minimum_observations: int = 2
     comparison_session_id: str | None = None
     previous_summaries: Dict[str, TestSummary] = field(default_factory=dict)
+    session_status: str = "complete"
 
     @property
     def runs_without_test_results(self) -> int:
