@@ -69,6 +69,20 @@ class CliErrorHandlingTests(unittest.TestCase):
             run_detection.call_args.kwargs["python_executable"], "project-python"
         )
 
+    def test_run_forwards_minimum_observations(self):
+        detection = DetectionRun("session", 1, 1, 1)
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ) as run_detection, patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(StringIO()):
+            result = main(
+                ["run", "tests", "--min-observations", "4"]
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(run_detection.call_args.kwargs["minimum_observations"], 4)
+
 
 class CliIntegrationTests(unittest.TestCase):
     def test_module_cli_persists_json_history_and_recreated_report(self):
@@ -117,6 +131,9 @@ class CliIntegrationTests(unittest.TestCase):
             payload = json.loads(result.stdout)
             self.assertEqual([run["seed"] for run in payload["runs"]], [7, 8])
             self.assertEqual(payload["tests"][0]["classification"], "flaky")
+            self.assertEqual(payload["tests"][0]["observed"], 2)
+            self.assertEqual(payload["tests"][0]["historical_status"], "No prior session")
+            self.assertEqual(payload["minimum_observations"], 2)
             self.assertEqual(
                 [item["outcome"] for item in payload["tests"][0]["observations"]],
                 ["failed", "passed"],
@@ -162,6 +179,49 @@ class CliIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(recreate.returncode, 0, recreate.stderr)
             self.assertIn("Seed", recreated_report.read_text(encoding="utf-8"))
+
+            threshold_report = root / "threshold.html"
+            threshold_run = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "flaky_test_detector",
+                    "run",
+                    str(suite),
+                    "--runs",
+                    "2",
+                    "--seed",
+                    "7",
+                    "--min-observations",
+                    "3",
+                    "--db",
+                    str(database),
+                    "--report",
+                    str(threshold_report),
+                    "--json",
+                ],
+                cwd=str(project_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(threshold_run.returncode, 0, threshold_run.stderr)
+            threshold_payload = json.loads(threshold_run.stdout)
+            self.assertEqual(threshold_payload["minimum_observations"], 3)
+            self.assertEqual(
+                threshold_payload["comparison_session_id"], payload["session_id"]
+            )
+            self.assertEqual(
+                threshold_payload["tests"][0]["classification"], "insufficient data"
+            )
+            self.assertEqual(
+                threshold_payload["tests"][0]["historical_status"],
+                "Insufficient data",
+            )
+            self.assertIn(
+                "Insufficient Data", threshold_report.read_text(encoding="utf-8")
+            )
 
     def test_version_option(self):
         project_root = Path(__file__).resolve().parents[1]

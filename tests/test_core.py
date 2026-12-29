@@ -74,6 +74,22 @@ class AggregateResultsTests(unittest.TestCase):
     def test_no_observations_are_not_evaluated(self):
         self.assertEqual(aggregate_results([]), {})
 
+    def test_minimum_observations_only_gates_mixed_outcomes(self):
+        summaries = aggregate_results(
+            [[
+                ResultRecord("mixed", "suite", "mixed", "passed", 0.1),
+                ResultRecord("mixed", "suite", "mixed", "failed", 0.1),
+                ResultRecord("stable", "suite", "stable", "passed", 0.1),
+                ResultRecord("broken", "suite", "broken", "failed", 0.1),
+            ]],
+            minimum_observations=3,
+        )
+
+        self.assertEqual(summaries["mixed"].classification, "insufficient data")
+        self.assertEqual(summaries["stable"].classification, "stable")
+        self.assertEqual(summaries["broken"].classification, "broken")
+        self.assertEqual(summaries["mixed"].executed, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

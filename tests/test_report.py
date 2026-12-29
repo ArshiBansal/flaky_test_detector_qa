@@ -18,6 +18,32 @@ class ReportTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", report)
         self.assertNotIn("<td><script>", report)
         self.assertIn("50.0%", report)
+        self.assertIn("<th>Observed</th>", report)
+        self.assertIn("No prior session", report)
+
+    def test_report_compares_current_classification_with_previous_session(self):
+        current = ResultSummary("suite::test", "suite", "test", passed=1, failed=1)
+        previous = ResultSummary("suite::test", "suite", "test", failed=2)
+        run = DetectionRun(
+            "current",
+            12,
+            2,
+            2,
+            {current.test_id: current},
+            comparison_session_id="previous",
+            previous_summaries={previous.test_id: previous},
+        )
+
+        self.assertIn("Newly flaky", render_report(run))
+
+        recovered = ResultSummary("suite::test", "suite", "test", passed=2)
+        run.summaries = {recovered.test_id: recovered}
+        run.previous_summaries = {current.test_id: current}
+        self.assertIn("Recovered", render_report(run))
+
+        run.summaries = {previous.test_id: previous}
+        run.previous_summaries = {previous.test_id: previous}
+        self.assertIn("Consistently failing", render_report(run))
 
     def test_incomplete_report_explains_execution_error(self):
         run = DetectionRun("session", 12, 2, 1, execution_error="pytest timed out")
