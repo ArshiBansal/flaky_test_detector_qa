@@ -34,6 +34,7 @@ def render_report(run: DetectionRun) -> str:
     rows = []
     for summary in sorted(run.summaries.values(), key=lambda item: item.test_id.lower()):
         classification = summary.classification
+        observation_status = summary.observation_status(run.completed_runs)
         rows.append(
             "<tr>"
             "<td>{}</td><td><span class=\"badge {}\">{}</span></td>"
@@ -42,6 +43,8 @@ def render_report(run: DetectionRun) -> str:
                 html.escape(summary.test_id),
                 classification.replace(" ", "-"),
                 html.escape(classification.title()),
+                observation_status.replace(" ", "-"),
+                html.escape(observation_status.title()),
                 summary.passed,
                 summary.failed,
                 summary.skipped,

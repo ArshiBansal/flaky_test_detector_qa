@@ -51,6 +51,19 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Status: Incomplete", report)
         self.assertIn("pytest timed out", report)
 
+    def test_report_shows_missing_run_count_and_no_observation_edge(self):
+        summary = ResultSummary("suite::test", "suite", "test", passed=1)
+        run = DetectionRun("session", 12, 2, 2, {summary.test_id: summary})
+
+        report = render_report(run)
+
+        self.assertIn("Intermittently Missing", report)
+        self.assertIn("<td>1/2</td>", report)
+
+        empty_run = DetectionRun("empty", 12, 1, 1)
+        empty_report = render_report(empty_run)
+        self.assertIn("No test results were collected across 1 completed runs", empty_report)
+
 
 if __name__ == "__main__":
     unittest.main()

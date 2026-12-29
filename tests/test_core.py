@@ -4,6 +4,7 @@ from pathlib import Path
 
 from flaky_test_detector.core import (
     TestResult as ResultRecord,
+    TestSummary as ResultSummary,
     aggregate_results,
     parse_junit,
 )

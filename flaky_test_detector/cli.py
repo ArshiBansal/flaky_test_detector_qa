@@ -176,6 +176,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
                 "seed": run.seed,
                 "return_code": run.return_code,
                 "execution_error": run.execution_error,
+                "completed": run.execution_error is None,
                 "tests": [
                     {
                         "test_id": result.test_id,
@@ -216,6 +217,16 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
             detection.minimum_observations
         )
     )
+    print(
+        "Completed runs without test results: {}/{}.".format(
+            detection.runs_without_test_results, detection.completed_runs
+        )
+    )
+    print(
+        "Completed runs without test results: {}/{}.".format(
+            detection.runs_without_test_results, detection.completed_runs
+        )
+    )
     for run in detection.run_details:
         test_count = len(run.tests)
         status = "error: {}".format(run.execution_error) if run.execution_error else (
@@ -233,6 +244,9 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
             "{}: {} (pass {}, fail {}, skip {}, observed {}, failure rate {:.1f}%, {})".format(
                 summary.test_id,
                 summary.classification,
+                summary.observation_status(detection.completed_runs),
+                summary.runs_missing(detection.completed_runs),
+                detection.completed_runs,
                 summary.passed,
                 summary.failed,
                 summary.skipped,

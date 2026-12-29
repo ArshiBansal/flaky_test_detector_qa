@@ -138,6 +138,12 @@ class CliIntegrationTests(unittest.TestCase):
                 [item["outcome"] for item in payload["tests"][0]["observations"]],
                 ["failed", "passed"],
             )
+            self.assertEqual(payload["tests"][0]["observed_runs"], 2)
+            self.assertEqual(payload["tests"][0]["runs_missing"], 0)
+            self.assertEqual(
+                payload["tests"][0]["observation_status"],
+                "present in every completed run",
+            )
             self.assertTrue(report.exists())
 
             history = subprocess.run(
