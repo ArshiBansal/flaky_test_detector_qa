@@ -18,7 +18,8 @@ class ReportTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", report)
         self.assertNotIn("<td><script>", report)
         self.assertIn("50.0%", report)
-        self.assertIn("<th>Observed</th>", report)
+        self.assertIn("<th>Observation status</th>", report)
+        self.assertIn("<th>Missing runs</th>", report)
         self.assertIn("No prior session", report)
 
     def test_report_compares_current_classification_with_previous_session(self):

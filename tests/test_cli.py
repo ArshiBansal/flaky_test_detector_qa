@@ -11,7 +11,12 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from flaky_test_detector.cli import _positive_float, build_parser, main
+from flaky_test_detector.cli import (
+    _detection_json,
+    _positive_float,
+    build_parser,
+    main,
+)
 from flaky_test_detector.core import DetectionRun, TestSummary as ResultSummary
 
 
@@ -82,6 +87,32 @@ class CliErrorHandlingTests(unittest.TestCase):
 
         self.assertEqual(result, 0)
         self.assertEqual(run_detection.call_args.kwargs["minimum_observations"], 4)
+
+    def test_text_output_reports_observation_status_and_missing_count(self):
+        summary = ResultSummary("suite::test", "suite", "test", passed=1)
+        detection = DetectionRun("session", 1, 2, 2, {summary.test_id: summary})
+        stdout = StringIO()
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ), patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(stdout):
+            self.assertEqual(main(["run", "tests"]), 0)
+
+        self.assertIn("intermittently missing", stdout.getvalue())
+        self.assertIn("missing 1/2 completed runs", stdout.getvalue())
+
+    def test_json_reports_missing_observations(self):
+        summary = ResultSummary("suite::test", "suite", "test", passed=1)
+        detection = DetectionRun("session", 1, 2, 2, {summary.test_id: summary})
+
+        payload = _detection_json(detection, Path("report.html"))
+
+        self.assertEqual(payload["tests"][0]["runs_missing"], 1)
+        self.assertEqual(
+            payload["tests"][0]["observation_status"], "intermittently missing"
+        )
+        self.assertEqual(payload["runs_without_test_results"], 0)
 
 
 class CliIntegrationTests(unittest.TestCase):

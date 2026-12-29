@@ -75,6 +75,26 @@ class AggregateResultsTests(unittest.TestCase):
     def test_no_observations_are_not_evaluated(self):
         self.assertEqual(aggregate_results([]), {})
 
+    def test_missing_and_skipped_outcomes_have_distinct_statuses(self):
+        passed = ResultRecord("test", "suite", "test", "passed", 0.1)
+        missing = aggregate_results([[passed], []])["test"]
+        skipped = aggregate_results(
+            [
+                [passed],
+                [ResultRecord("test", "suite", "test", "skipped", 0.1)],
+            ]
+        )["test"]
+        absent = ResultSummary("test", "suite", "test")
+
+        self.assertEqual(missing.observed_runs, 1)
+        self.assertEqual(missing.runs_missing(2), 1)
+        self.assertEqual(missing.observation_status(2), "intermittently missing")
+        self.assertEqual(skipped.observed_runs, 2)
+        self.assertEqual(skipped.runs_missing(2), 0)
+        self.assertEqual(skipped.observation_status(2), "intermittently skipped")
+        self.assertEqual(absent.observation_status(2), "consistently absent")
+        self.assertEqual(absent.observation_status(0), "no completed runs")
+
     def test_minimum_observations_only_gates_mixed_outcomes(self):
         summaries = aggregate_results(
             [[
