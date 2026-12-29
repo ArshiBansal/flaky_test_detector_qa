@@ -48,6 +48,20 @@ class CliErrorHandlingTests(unittest.TestCase):
             self.assertEqual(main(["run", "tests"]), 0)
             self.assertEqual(main(["run", "tests", "--fail-on", "flaky"]), 1)
 
+    def test_text_output_shows_missing_run_status(self):
+        summary = ResultSummary("suite::test", "suite", "test", passed=1)
+        detection = DetectionRun("session", 1, 2, 2, {summary.test_id: summary})
+        stdout = StringIO()
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ), patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(stdout):
+            self.assertEqual(main(["run", "tests"]), 0)
+
+        self.assertIn("intermittently missing", stdout.getvalue())
+        self.assertIn("missing 1/2 completed runs", stdout.getvalue())
+
 
 class CliIntegrationTests(unittest.TestCase):
     def test_module_cli_persists_json_history_and_recreated_report(self):
@@ -96,9 +110,16 @@ class CliIntegrationTests(unittest.TestCase):
             payload = json.loads(result.stdout)
             self.assertEqual([run["seed"] for run in payload["runs"]], [7, 8])
             self.assertEqual(payload["tests"][0]["classification"], "flaky")
+            self.assertEqual(payload["runs_without_test_results"], 0)
             self.assertEqual(
                 [item["outcome"] for item in payload["tests"][0]["observations"]],
                 ["failed", "passed"],
+            )
+            self.assertEqual(payload["tests"][0]["observed_runs"], 2)
+            self.assertEqual(payload["tests"][0]["runs_missing"], 0)
+            self.assertEqual(
+                payload["tests"][0]["observation_status"],
+                "present in every completed run",
             )
             self.assertTrue(report.exists())
 

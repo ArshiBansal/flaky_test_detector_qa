@@ -18,12 +18,53 @@ class ReportTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;", report)
         self.assertNotIn("<td><script>", report)
         self.assertIn("50.0%", report)
+        self.assertIn("<th>Observation status</th>", report)
+        self.assertIn("<th>Missing runs</th>", report)
+        self.assertIn("Present In Every Completed Run", report)
+        self.assertIn("No prior session", report)
+
+    def test_report_compares_current_classification_with_previous_session(self):
+        current = ResultSummary("suite::test", "suite", "test", passed=1, failed=1)
+        previous = ResultSummary("suite::test", "suite", "test", failed=2)
+        run = DetectionRun(
+            "current",
+            12,
+            2,
+            2,
+            {current.test_id: current},
+            comparison_session_id="previous",
+            previous_summaries={previous.test_id: previous},
+        )
+
+        self.assertIn("Newly flaky", render_report(run))
+
+        recovered = ResultSummary("suite::test", "suite", "test", passed=2)
+        run.summaries = {recovered.test_id: recovered}
+        run.previous_summaries = {current.test_id: current}
+        self.assertIn("Recovered", render_report(run))
+
+        run.summaries = {previous.test_id: previous}
+        run.previous_summaries = {previous.test_id: previous}
+        self.assertIn("Consistently failing", render_report(run))
 
     def test_incomplete_report_explains_execution_error(self):
         run = DetectionRun("session", 12, 2, 1, execution_error="pytest timed out")
         report = render_report(run)
         self.assertIn("Status: Incomplete", report)
         self.assertIn("pytest timed out", report)
+
+    def test_report_shows_missing_run_count_and_no_observation_edge(self):
+        summary = ResultSummary("suite::test", "suite", "test", passed=1)
+        run = DetectionRun("session", 12, 2, 2, {summary.test_id: summary})
+
+        report = render_report(run)
+
+        self.assertIn("Intermittently Missing", report)
+        self.assertIn("<td>1/2</td>", report)
+
+        empty_run = DetectionRun("empty", 12, 1, 1)
+        empty_report = render_report(empty_run)
+        self.assertIn("No test results were collected across 1 completed runs", empty_report)
 
 
 if __name__ == "__main__":

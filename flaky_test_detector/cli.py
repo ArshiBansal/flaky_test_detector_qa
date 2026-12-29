@@ -134,6 +134,11 @@ def _test_json(detection: DetectionRun, summary) -> dict:
         "passed": summary.passed,
         "failed": summary.failed,
         "skipped": summary.skipped,
+        "observed": summary.executed,
+        "observed_runs": summary.observed_runs,
+        "runs_missing": summary.runs_missing(detection.completed_runs),
+        "observation_status": summary.observation_status(detection.completed_runs),
+        "minimum_observations": summary.minimum_observations,
         "failure_rate": summary.failure_rate,
         "observations": observations,
     }
@@ -146,6 +151,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
         "base_seed": detection.base_seed,
         "requested_runs": detection.requested_runs,
         "completed_runs": detection.completed_runs,
+        "runs_without_test_results": detection.runs_without_test_results,
         "execution_error": detection.execution_error,
         "classifications": summaries_by_classification(detection),
         "runs": [
@@ -154,6 +160,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
                 "seed": run.seed,
                 "return_code": run.return_code,
                 "execution_error": run.execution_error,
+                "completed": run.execution_error is None,
                 "tests": [
                     {
                         "test_id": result.test_id,
@@ -187,6 +194,16 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
         "Tests: {stable} stable, {flaky} flaky, {broken} broken, "
         "{not evaluated} not evaluated.".format(**counts)
     )
+    print(
+        "Completed runs without test results: {}/{}.".format(
+            detection.runs_without_test_results, detection.completed_runs
+        )
+    )
+    print(
+        "Completed runs without test results: {}/{}.".format(
+            detection.runs_without_test_results, detection.completed_runs
+        )
+    )
     for run in detection.run_details:
         test_count = len(run.tests)
         status = "error: {}".format(run.execution_error) if run.execution_error else (
@@ -201,9 +218,14 @@ def _print_detection(detection: DetectionRun, report_path: Path, database: Path)
         detection.summaries.values(), key=lambda item: item.test_id.lower()
     ):
         print(
+            "{}: {} ({}, missing {}/{} completed runs; pass {}, fail {}, skip {}, "
+            "executed {}, failure rate {:.1f}%; {})".format(
             "{}: {} (pass {}, fail {}, skip {}, failure rate {:.1f}%)".format(
                 summary.test_id,
                 summary.classification,
+                summary.observation_status(detection.completed_runs),
+                summary.runs_missing(detection.completed_runs),
+                detection.completed_runs,
                 summary.passed,
                 summary.failed,
                 summary.skipped,

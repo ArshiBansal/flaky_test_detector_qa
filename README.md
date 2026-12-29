@@ -73,7 +73,11 @@ Tests are classified from the non-skipped observations in the current detection 
 - **Broken:** failures and no passes.
 - **Not evaluated:** only skipped observations or no observations.
 
+<<<<<<< Updated upstream
 Failure rate is `failed / (passed + failed)`; skipped tests are excluded. Finding flaky or broken tests is a completed detection, so the command exits successfully. If pytest cannot execute, produces no usable JUnit output, or exceeds its timeout, the command reports the problem and exits nonzero. Results from completed runs remain in SQLite and an incomplete HTML report is written when possible.
+=======
+Failure rate is `failed / (passed + failed)`; skipped tests are excluded. Reports show the pass/fail/skip counts, number of executed outcomes, completed runs observed/missing, observation status, failure rate, and comparison status. A skipped testcase is an observed outcome, not a missing run; runs marked incomplete due to execution, timeout, or invalid JUnit output are excluded from missing-run counts and classifications. The observation status distinguishes tests that are intermittently missing, consistently absent, intermittently skipped, or present in every completed run. Classification remains based on recorded pass/fail outcomes, while the separate status makes incomplete collection explicit instead of confusing it with full stability. If no test IDs were observed in a completed run, reports also show the number of such runs; tests known from the previous session but absent from every current completed run are listed as not evaluated and consistently absent. Each report compares with the latest earlier completed session for the same suite path, identifying newly flaky, recovered, and consistently failing tests. The selected threshold is saved with each session, including for databases upgraded from the earlier schema. Finding flaky or broken tests is a completed detection, so the command exits successfully. If pytest cannot execute, produces no usable JUnit output, or exceeds its timeout, the command reports the problem and exits nonzero. Results from completed runs remain in SQLite and an incomplete HTML report is written when possible.
+>>>>>>> Stashed changes
 
 ## Database
 
