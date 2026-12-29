@@ -210,8 +210,7 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
                           test_results.test_name, test_results.outcome,
                           test_results.duration, test_results.message
                    FROM runs JOIN test_results USING (run_id)
-                   WHERE runs.session_id = ? AND runs.execution_error IS NULL
-                   ORDER BY runs.run_number""",
+                   WHERE runs.session_id = ? ORDER BY runs.run_number""",
                 (previous_session_id,),
             ).fetchall()
             previous_results = [TestResult(*row) for row in previous_rows]
@@ -229,24 +228,13 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         if row[4] is not None:
             run_details[-1].tests.append(TestResult(*row[4:]))
 
-    completed_run_details = [
-        item for item in run_details if item.execution_error is None
-    ]
     test_summaries = aggregate_results(
-        [item.tests for item in completed_run_details], minimum_observations
+        [item.tests for item in run_details], minimum_observations
     )
-    for test_id, previous_summary in previous_summaries.items():
-        if test_id not in test_summaries:
-            test_summaries[test_id] = TestSummary(
-                test_id,
-                previous_summary.classname,
-                previous_summary.name,
-                minimum_observations=minimum_observations,
-            )
     execution_error = next(
         (item.execution_error for item in run_details if item.execution_error), None
     )
-    completed_runs = len(completed_run_details)
+    completed_runs = sum(1 for item in run_details if item.execution_error is None)
     return DetectionRun(
         session_id=stored_session_id,
         base_seed=base_seed,

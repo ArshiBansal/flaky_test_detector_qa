@@ -75,29 +75,21 @@ class AggregateResultsTests(unittest.TestCase):
     def test_no_observations_are_not_evaluated(self):
         self.assertEqual(aggregate_results([]), {})
 
-    def test_missing_and_skipped_runs_have_distinct_statuses(self):
-        test = ResultRecord("test", "suite", "test", "passed", 0.1)
-        missing = aggregate_results([[test], []])["test"]
-        skipped = aggregate_results(
-            [
-                [test],
-                [ResultRecord("test", "suite", "test", "skipped", 0.1)],
-            ]
-        )["test"]
+    def test_minimum_observations_only_gates_mixed_outcomes(self):
+        summaries = aggregate_results(
+            [[
+                ResultRecord("mixed", "suite", "mixed", "passed", 0.1),
+                ResultRecord("mixed", "suite", "mixed", "failed", 0.1),
+                ResultRecord("stable", "suite", "stable", "passed", 0.1),
+                ResultRecord("broken", "suite", "broken", "failed", 0.1),
+            ]],
+            minimum_observations=3,
+        )
 
-        self.assertEqual(missing.classification, "stable")
-        self.assertEqual(missing.observation_status(2), "intermittently missing")
-        self.assertEqual(missing.observed_runs, 1)
-        self.assertEqual(missing.runs_missing(2), 1)
-        self.assertEqual(skipped.observation_status(2), "intermittently skipped")
-        self.assertEqual(skipped.observed_runs, 2)
-        self.assertEqual(skipped.runs_missing(2), 0)
-
-    def test_zero_completed_runs_are_not_reported_as_missing(self):
-        summary = ResultSummary("test", "suite", "test", passed=1)
-
-        self.assertEqual(summary.observation_status(0), "no completed runs")
-        self.assertEqual(summary.runs_missing(0), 0)
+        self.assertEqual(summaries["mixed"].classification, "insufficient data")
+        self.assertEqual(summaries["stable"].classification, "stable")
+        self.assertEqual(summaries["broken"].classification, "broken")
+        self.assertEqual(summaries["mixed"].executed, 2)
 
 
 if __name__ == "__main__":

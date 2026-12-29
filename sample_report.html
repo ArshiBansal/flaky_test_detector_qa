@@ -20,14 +20,12 @@
     .flaky { background: #fff8c5; color: #7d4e00; }
     .broken { background: #ffebe9; color: #a40e26; }
     .not-evaluated { background: #eaeef2; color: #57606a; }
-<<<<<<< Updated upstream
-=======
     .insufficient-data { background: #eaeef2; color: #57606a; }
     .status-present-in-every-completed-run { background: #dafbe1; color: #116329; }
     .status-intermittently-missing, .status-intermittently-skipped { background: #fff8c5; color: #7d4e00; }
     .status-consistently-absent, .status-no-completed-runs { background: #eaeef2; color: #57606a; }
     .status-skipped-in-every-completed-run { background: #eaeef2; color: #57606a; }
->>>>>>> Stashed changes
+    .insufficient-data { background: #eaeef2; color: #57606a; }
     .error { background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }
     .empty { color: #57606a; text-align: center; }
     @media (max-width: 680px) { main { margin-top: 20px; padding: 0 10px; } th, td { padding: 9px 7px; } }
@@ -37,8 +35,6 @@
   <main>
     <h1>Flaky Test Detection Report</h1>
     <p class="meta">Status: Complete · Runs: 4/4 · Base seed: 20</p>
-<<<<<<< Updated upstream
-=======
 
     <div class="card">
       <table>
@@ -49,13 +45,24 @@
     </div>
     <p class="meta">Completed runs without any test results: 0</p>
     <p class="meta">A flaky classification requires at least 2 non-skipped observations. Rates use failed / (passed + failed); skipped observations are excluded.</p>
->>>>>>> Stashed changes
-    
+
     <div class="card">
       <table>
-        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Failure rate</th></tr></thead>
-        <tbody><tr><td>sample_tests.test_sample_suite::test_seed_sensitive_example</td><td><span class="badge flaky">Flaky</span></td><td>2</td><td>2</td><td>0</td><td>50.0%</td></tr>
-<tr><td>sample_tests.test_sample_suite::test_stable_example</td><td><span class="badge stable">Stable</span></td><td>4</td><td>0</td><td>0</td><td>0.0%</td></tr></tbody>
+        <thead><tr><th>Test</th><th>Classification</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Observed</th><th>Failure rate</th><th>Compared with previous</th></tr></thead>
+        <tbody><tr><td>sample_tests.test_sample_suite::test_seed_sensitive_example</td><td><span class="badge flaky">Flaky</span></td><td>2</td><td>2</td><td>0</td><td>4</td><td>50.0%</td><td>No prior session</td></tr>
+<tr><td>sample_tests.test_sample_suite::test_stable_example</td><td><span class="badge stable">Stable</span></td><td>4</td><td>0</td><td>0</td><td>4</td><td>0.0%</td><td>No prior session</td></tr></tbody>
+      </table>
+    </div>
+    <p class="meta">A flaky classification requires at least 2 non-skipped observations. Rates use failed / (passed + failed); skipped observations are excluded.</p>
+    
+    <h2>Run details</h2>
+    <div class="card">
+      <table>
+        <thead><tr><th>Run</th><th>Seed</th><th>Tests</th><th>Result</th></tr></thead>
+        <tbody><tr><td>1</td><td>20</td><td>2</td><td>pytest exit 1</td></tr>
+<tr><td>2</td><td>21</td><td>2</td><td>pytest exit 0</td></tr>
+<tr><td>3</td><td>22</td><td>2</td><td>pytest exit 1</td></tr>
+<tr><td>4</td><td>23</td><td>2</td><td>pytest exit 0</td></tr></tbody>
       </table>
     </div>
   </main>
