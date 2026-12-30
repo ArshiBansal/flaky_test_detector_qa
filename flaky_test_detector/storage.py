@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -11,6 +12,7 @@ from typing import Iterator, List, Optional, Sequence
 from .models import (
     DetectionRun,
     RunDetail,
+    SessionHistory,
     TestResult,
     TestSummary,
     aggregate_results,
@@ -46,6 +48,7 @@ def initialize_database(database: Path) -> None:
                 base_seed INTEGER NOT NULL,
                 requested_runs INTEGER NOT NULL,
                 minimum_observations INTEGER NOT NULL DEFAULT 2,
+                environment_json TEXT NOT NULL DEFAULT '{}',
                 started_at TEXT NOT NULL,
                 completed_at TEXT,
                 status TEXT NOT NULL CHECK (status IN ('running', 'complete', 'failed'))
@@ -59,6 +62,7 @@ def initialize_database(database: Path) -> None:
                 completed_at TEXT NOT NULL,
                 return_code INTEGER,
                 execution_error TEXT,
+                output TEXT NOT NULL DEFAULT '',
                 UNIQUE (session_id, run_number)
             );
             CREATE TABLE IF NOT EXISTS test_results (
@@ -79,6 +83,17 @@ def initialize_database(database: Path) -> None:
         if "minimum_observations" not in session_columns:
             connection.execute(
                 "ALTER TABLE sessions ADD COLUMN minimum_observations INTEGER NOT NULL DEFAULT 2"
+            )
+        if "environment_json" not in session_columns:
+            connection.execute(
+                "ALTER TABLE sessions ADD COLUMN environment_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        run_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(runs)")
+        }
+        if "output" not in run_columns:
+            connection.execute(
+                "ALTER TABLE runs ADD COLUMN output TEXT NOT NULL DEFAULT ''"
             )
 
 
@@ -116,13 +131,24 @@ def _record_run(
     return_code: Optional[int],
     execution_error: Optional[str],
     results: Sequence[TestResult],
+    output: str = "",
 ) -> None:
     with _connect(database) as connection:
         cursor = connection.execute(
             """INSERT INTO runs
-               (session_id, run_number, seed, started_at, completed_at, return_code, execution_error)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (session_id, run_number, seed, started_at, _now(), return_code, execution_error),
+               (session_id, run_number, seed, started_at, completed_at, return_code,
+                execution_error, output)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                session_id,
+                run_number,
+                seed,
+                started_at,
+                _now(),
+                return_code,
+                execution_error,
+                output,
+            ),
         )
         run_id = cursor.lastrowid
         connection.executemany(
@@ -144,6 +170,16 @@ def _record_run(
         )
 
 
+def _update_session_environment(
+    database: Path, session_id: str, environment_json: str
+) -> None:
+    with _connect(database) as connection:
+        connection.execute(
+            "UPDATE sessions SET environment_json = ? WHERE session_id = ?",
+            (environment_json, session_id),
+        )
+
+
 def _finish_session(database: Path, session_id: str, status: str) -> None:
     with _connect(database) as connection:
         connection.execute(
@@ -160,13 +196,13 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         if session_id is None:
             session = connection.execute(
                 """SELECT session_id, suite_path, base_seed, requested_runs,
-                          minimum_observations, started_at, status
+                          minimum_observations, started_at, status, environment_json
                    FROM sessions ORDER BY started_at DESC LIMIT 1"""
             ).fetchone()
         else:
             session = connection.execute(
                 """SELECT session_id, suite_path, base_seed, requested_runs,
-                          minimum_observations, started_at, status
+                          minimum_observations, started_at, status, environment_json
                    FROM sessions WHERE session_id = ?""",
                 (session_id,),
             ).fetchone()
@@ -184,10 +220,11 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
             minimum_observations,
             started_at,
             session_status,
+            environment_json,
         ) = session
         rows = connection.execute(
             """SELECT runs.run_number, runs.seed, runs.return_code,
-                      runs.execution_error, test_results.test_id,
+                      runs.execution_error, runs.output, test_results.test_id,
                       test_results.classname, test_results.test_name,
                       test_results.outcome, test_results.duration,
                       test_results.message
@@ -196,16 +233,16 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
                ORDER BY runs.run_number, test_results.test_id""",
             (stored_session_id,),
         ).fetchall()
-        previous_session = connection.execute(
-            """SELECT session_id, minimum_observations FROM sessions
-               WHERE suite_path = ? AND status = 'complete' AND started_at < ?
-               ORDER BY started_at DESC LIMIT 1""",
+        prior_sessions = connection.execute(
+            """SELECT session_id, minimum_observations, started_at
+               FROM sessions WHERE suite_path = ? AND status = 'complete'
+               AND started_at < ? ORDER BY started_at""",
             (suite_path, started_at),
-        ).fetchone()
+        ).fetchall()
+        history: list[SessionHistory] = []
         previous_summaries: dict[str, TestSummary] = {}
         previous_session_id = None
-        if previous_session is not None:
-            previous_session_id, previous_minimum_observations = previous_session
+        for prior_session_id, prior_minimum_observations, prior_started_at in prior_sessions:
             previous_rows = connection.execute(
                 """SELECT test_results.test_id, test_results.classname,
                           test_results.test_name, test_results.outcome,
@@ -213,22 +250,34 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
                    FROM runs JOIN test_results USING (run_id)
                    WHERE runs.session_id = ? AND runs.execution_error IS NULL
                    ORDER BY runs.run_number""",
-                (previous_session_id,),
+                (prior_session_id,),
             ).fetchall()
             previous_results = [TestResult(*row) for row in previous_rows]
-            previous_summaries = aggregate_results(
-                [previous_results], previous_minimum_observations
+            prior_summaries = aggregate_results(
+                [previous_results], prior_minimum_observations
             )
+            history.append(
+                SessionHistory(prior_session_id, prior_started_at, prior_summaries)
+            )
+        if history:
+            previous_session_id = history[-1].session_id
+            previous_summaries = history[-1].summaries
 
     run_details: List[RunDetail] = []
     for row in rows:
-        run_number, run_seed, return_code, run_error = row[:4]
+        run_number, run_seed, return_code, run_error, output = row[:5]
         if not run_details or run_details[-1].run_number != run_number:
             run_details.append(
-                RunDetail(run_number, run_seed, return_code, execution_error=run_error)
+                RunDetail(
+                    run_number,
+                    run_seed,
+                    return_code,
+                    execution_error=run_error,
+                    output=output,
+                )
             )
-        if row[4] is not None:
-            run_details[-1].tests.append(TestResult(*row[4:]))
+        if row[5] is not None:
+            run_details[-1].tests.append(TestResult(*row[5:]))
 
     completed_run_details = [
         item for item in run_details if item.execution_error is None
@@ -236,14 +285,15 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
     test_summaries = aggregate_results(
         [item.tests for item in completed_run_details], minimum_observations
     )
-    for test_id, previous_summary in previous_summaries.items():
-        if test_id not in test_summaries:
-            test_summaries[test_id] = TestSummary(
-                test_id,
-                previous_summary.classname,
-                previous_summary.name,
-                minimum_observations=minimum_observations,
-            )
+    for past_session in history:
+        for test_id, previous_summary in past_session.summaries.items():
+            if test_id not in test_summaries:
+                test_summaries[test_id] = TestSummary(
+                    test_id,
+                    previous_summary.classname,
+                    previous_summary.name,
+                    minimum_observations=minimum_observations,
+                )
     execution_error = next(
         (item.execution_error for item in run_details if item.execution_error), None
     )
@@ -261,4 +311,6 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         comparison_session_id=previous_session_id,
         previous_summaries=previous_summaries,
         session_status=session_status,
+        history=history,
+        environment=json.loads(environment_json),
     )

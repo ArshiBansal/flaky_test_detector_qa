@@ -91,16 +91,80 @@ def render_report(run: DetectionRun) -> str:
             if detail.execution_error
             else "pytest exit {}".format(detail.return_code)
         )
+        output = (
+            '<details><summary>Show output</summary><pre>{}</pre></details>'.format(
+                html.escape(detail.output)
+            )
+            if detail.output
+            else "No output captured"
+        )
         run_rows.append(
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
                 detail.run_number,
                 detail.seed,
                 len(detail.tests),
                 html.escape(result),
+                output,
             )
         )
     if not run_rows:
-        run_rows.append('<tr><td colspan="4" class="empty">No run details available.</td></tr>')
+        run_rows.append('<tr><td colspan="5" class="empty">No run details available.</td></tr>')
+
+    history_sessions = [
+        (session.session_id, session.started_at, session.summaries)
+        for session in run.history
+    ]
+    history_sessions.append((run.session_id, "Current session", run.summaries))
+    history_headers = "".join(
+        '<th title="{}">{}</th>'.format(
+            html.escape("{} · {}".format(session_id, started_at)),
+            html.escape(
+                "Current"
+                if session_id == run.session_id
+                else "{} · {}".format(
+                    started_at[:10], session_id[:8]
+                )
+            ),
+        )
+        for session_id, started_at, _ in history_sessions
+    )
+    history_rows = []
+    for test_id in sorted(run.summaries, key=str.lower):
+        cells = []
+        for _, _, session_summaries in history_sessions:
+            summary = session_summaries.get(test_id)
+            value = summary.classification.title() if summary else "Not observed"
+            cells.append("<td>{}</td>".format(html.escape(value)))
+        history_rows.append(
+            "<tr><td>{}</td>{}</tr>".format(
+                html.escape(test_id), "".join(cells)
+            )
+        )
+    if not history_rows:
+        history_rows.append(
+            '<tr><td colspan="{}" class="empty">No test classifications available.</td></tr>'.format(
+                len(history_sessions) + 1
+            )
+        )
+    classification_history = """<h2>Classification history</h2>
+    <div class="card"><table><thead><tr><th>Test</th>{}</tr></thead>
+      <tbody>{}</tbody></table></div>""".format(
+        history_headers, "\n".join(history_rows)
+    )
+    environment_rows = "".join(
+        "<tr><th>{}</th><td>{}</td></tr>".format(
+            html.escape(key.replace("_", " ").title()), html.escape(value)
+        )
+        for key, value in sorted(run.environment.items())
+    )
+    environment_section = (
+        """<h2>Reproducibility environment</h2>
+    <div class="card"><table><tbody>{}</tbody></table></div>""".format(
+            environment_rows
+        )
+        if environment_rows
+        else ""
+    )
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -130,6 +194,8 @@ def render_report(run: DetectionRun) -> str:
     .status-skipped-in-every-completed-run {{ background: #eaeef2; color: #57606a; }}
     .error {{ background: #ffebe9; border: 1px solid #ff8182; border-radius: 6px; margin: 16px 0; padding: 12px; white-space: pre-wrap; }}
     .empty {{ color: #57606a; text-align: center; }}
+    details summary {{ cursor: pointer; }}
+    details pre {{ max-width: 70vw; overflow: auto; white-space: pre-wrap; }}
     @media (max-width: 680px) {{ main {{ margin-top: 20px; padding: 0 10px; }} th, td {{ padding: 9px 7px; }} }}
   </style>
 </head>
@@ -147,10 +213,12 @@ def render_report(run: DetectionRun) -> str:
     <p class="meta">Completed runs without any test results: {runs_without_test_results}</p>
     <p class="meta">A flaky classification requires at least {minimum_observations} non-skipped observations. Rates use failed / (passed + failed); skipped observations are excluded.</p>
     {comparison_note}
+    {classification_history}
+    {environment_section}
     <h2>Run details</h2>
     <div class="card">
       <table>
-        <thead><tr><th>Run</th><th>Seed</th><th>Tests</th><th>Result</th></tr></thead>
+        <thead><tr><th>Run</th><th>Seed</th><th>Tests</th><th>Result</th><th>Pytest output</th></tr></thead>
         <tbody>{run_rows}</tbody>
       </table>
     </div>
@@ -171,6 +239,8 @@ def render_report(run: DetectionRun) -> str:
             if run.comparison_session_id
             else ""
         ),
+        classification_history=classification_history,
+        environment_section=environment_section,
         error_block=error_block,
         rows="\n".join(rows),
         run_rows="\n".join(run_rows),

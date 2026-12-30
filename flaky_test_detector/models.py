@@ -84,6 +84,14 @@ class RunDetail:
     return_code: int | None
     tests: List[TestResult] = field(default_factory=list)
     execution_error: str | None = None
+    output: str = ""
+
+
+@dataclass
+class SessionHistory:
+    session_id: str
+    started_at: str
+    summaries: Dict[str, TestSummary] = field(default_factory=dict)
 
 
 @dataclass
@@ -100,6 +108,8 @@ class DetectionRun:
     comparison_session_id: str | None = None
     previous_summaries: Dict[str, TestSummary] = field(default_factory=dict)
     session_status: str = "complete"
+    history: List[SessionHistory] = field(default_factory=list)
+    environment: Dict[str, str] = field(default_factory=dict)
 
     @property
     def runs_without_test_results(self) -> int:

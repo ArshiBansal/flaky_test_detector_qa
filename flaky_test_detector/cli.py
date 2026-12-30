@@ -160,6 +160,25 @@ def _test_json(detection: DetectionRun, summary) -> dict:
         "minimum_observations": summary.minimum_observations,
         "failure_rate": summary.failure_rate,
         "historical_status": historical_status(detection, summary),
+        "classification_history": [
+            {
+                "session_id": session.session_id,
+                "started_at": session.started_at,
+                "classification": (
+                    session.summaries[summary.test_id].classification
+                    if summary.test_id in session.summaries
+                    else "not observed"
+                ),
+            }
+            for session in detection.history
+        ]
+        + [
+            {
+                "session_id": detection.session_id,
+                "started_at": "current",
+                "classification": summary.classification,
+            }
+        ],
         "observations": observations,
     }
 
@@ -175,6 +194,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
         "comparison_session_id": detection.comparison_session_id,
         "runs_without_test_results": detection.runs_without_test_results,
         "execution_error": detection.execution_error,
+        "environment": detection.environment,
         "classifications": summaries_by_classification(detection),
         "runs": [
             {
@@ -183,6 +203,7 @@ def _detection_json(detection: DetectionRun, report_path: Path) -> dict:
                 "return_code": run.return_code,
                 "execution_error": run.execution_error,
                 "completed": run.execution_error is None,
+                "output": run.output,
                 "tests": [
                     {
                         "test_id": result.test_id,

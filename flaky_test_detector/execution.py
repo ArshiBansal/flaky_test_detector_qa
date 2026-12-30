@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import secrets
@@ -20,6 +21,7 @@ from .storage import (
     _finish_session,
     _now,
     _record_run,
+    _update_session_environment,
     initialize_database,
     load_detection,
 )
@@ -64,6 +66,14 @@ def _pytest_working_directory(suite: Path) -> Path:
     return directory
 
 
+def _process_output(output: object) -> str:
+    if output is None:
+        return ""
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return str(output)
+
+
 def run_detection(
     suite: Path,
     runs: int,
@@ -102,6 +112,7 @@ def run_detection(
     run_details: list[RunDetail] = []
     completed_runs = 0
     execution_error: Optional[str] = None
+    environment_metadata: dict[str, str] = {}
     package_root = str(Path(__file__).resolve().parent.parent)
     pytest_cwd = _pytest_working_directory(suite_path)
 
@@ -110,10 +121,13 @@ def run_detection(
         started_at = _now()
         run_results: list[TestResult] = []
         return_code: Optional[int] = None
+        run_output = ""
         with tempfile.TemporaryDirectory(prefix="flaky-test-") as temporary_directory:
             junit_path = Path(temporary_directory) / "results.xml"
+            metadata_path = Path(temporary_directory) / "environment.json"
             environment = os.environ.copy()
             environment["FLAKY_TEST_SEED"] = str(run_seed)
+            environment["FLAKY_TEST_METADATA_FILE"] = str(metadata_path)
             old_pythonpath = environment.get("PYTHONPATH", "")
             environment["PYTHONPATH"] = package_root + (
                 os.pathsep + old_pythonpath if old_pythonpath else ""
@@ -142,18 +156,20 @@ def run_detection(
                     check=False,
                 )
                 return_code = process.returncode
+                run_output = _process_output(process.stdout)
                 if junit_path.exists():
                     run_results = parse_junit(junit_path)
                 if return_code not in (0, 1):
                     execution_error = (
                         "pytest could not complete run {} (exit code {}).\n{}"
-                        .format(run_number, return_code, process.stdout[-4000:])
+                        .format(run_number, return_code, run_output[-4000:])
                     )
                 elif not junit_path.exists():
                     execution_error = "pytest did not produce JUnit XML for run {}.".format(
                         run_number
                     )
-            except subprocess.TimeoutExpired:
+            except subprocess.TimeoutExpired as error:
+                run_output = _process_output(error.stdout)
                 execution_error = "pytest run {} exceeded the {} second timeout.".format(
                     run_number, timeout
                 )
@@ -163,6 +179,21 @@ def run_detection(
                 execution_error = "Could not parse JUnit XML for run {}: {}".format(
                     run_number, error
                 )
+            if metadata_path.exists():
+                try:
+                    environment_metadata = json.loads(
+                        metadata_path.read_text(encoding="utf-8")
+                    )
+                except (OSError, json.JSONDecodeError) as error:
+                    execution_error = (
+                        "Could not read pytest environment metadata for run {}: {}"
+                        .format(run_number, error)
+                    )
+
+        if environment_metadata:
+            _update_session_environment(
+                database, session_id, json.dumps(environment_metadata, sort_keys=True)
+            )
 
         _record_run(
             database,
@@ -173,6 +204,7 @@ def run_detection(
             return_code,
             execution_error if execution_error else None,
             run_results,
+            run_output,
         )
         run_details.append(
             RunDetail(
@@ -181,6 +213,7 @@ def run_detection(
                 return_code=return_code,
                 tests=list(run_results),
                 execution_error=execution_error,
+                output=run_output,
             )
         )
         if execution_error:
