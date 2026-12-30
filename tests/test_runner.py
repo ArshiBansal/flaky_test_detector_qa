@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from flaky_test_detector.core import initialize_database, run_detection
-from flaky_test_detector.report import historical_status
+from flaky_test_detector.report import historical_status, render_report
 
 
 class RunnerTests(unittest.TestCase):
@@ -89,7 +89,7 @@ class RunnerTests(unittest.TestCase):
             initialize_database(database)
             connection = sqlite3.connect(str(database))
             try:
-                columns = {
+                session_columns = {
                     row[1] for row in connection.execute("PRAGMA table_info(sessions)")
                 }
                 default_value = next(
@@ -97,11 +97,16 @@ class RunnerTests(unittest.TestCase):
                     for row in connection.execute("PRAGMA table_info(sessions)")
                     if row[1] == "minimum_observations"
                 )
+                run_columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(runs)")
+                }
             finally:
                 connection.close()
 
-        self.assertIn("minimum_observations", columns)
+        self.assertIn("minimum_observations", session_columns)
         self.assertEqual(default_value, "2")
+        self.assertIn("environment_json", session_columns)
+        self.assertIn("output", run_columns)
 
     def test_uses_selected_python_executable_and_defaults_to_current_interpreter(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -163,6 +168,8 @@ class RunnerTests(unittest.TestCase):
                 connection.close()
             self.assertEqual(session_status, "complete")
             self.assertEqual(result_count, 1)
+            self.assertIn("1 passed", detection.run_details[0].output)
+            self.assertIn("pytest_version", detection.environment)
 
     def test_invalid_utf8_output_does_not_leave_detection_running(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -299,6 +306,72 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(current.comparison_session_id, previous.session_id)
         self.assertEqual(current.minimum_observations, 2)
         self.assertEqual(historical_status(current, summary), "Newly flaky")
+
+    def test_classification_history_tracks_multiple_prior_sessions(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_history_timeline.py"
+            database = root / "history.sqlite3"
+
+            suite.write_text(
+                "def test_history():\n"
+                "    assert True\n",
+                encoding="utf-8",
+            )
+            first = run_detection(suite, 1, database, seed=1)
+
+            suite.write_text(
+                "import os\n"
+                "def test_history():\n"
+                "    assert os.environ['FLAKY_TEST_SEED'] == '2'\n",
+                encoding="utf-8",
+            )
+            second = run_detection(suite, 2, database, seed=2)
+
+            suite.write_text(
+                "def test_history():\n"
+                "    assert False\n",
+                encoding="utf-8",
+            )
+            third = run_detection(suite, 1, database, seed=4)
+            report = render_report(third)
+
+        summary = next(iter(third.summaries.values()))
+        self.assertEqual(summary.classification, "broken")
+        self.assertEqual(third.comparison_session_id, second.session_id)
+        self.assertEqual(
+            [history.summaries[summary.test_id].classification for history in third.history],
+            ["stable", "flaky"],
+        )
+        self.assertIn(first.session_id[:8], report)
+        self.assertIn("Classification history", report)
+        self.assertIn("Stable", report)
+        self.assertIn("Flaky", report)
+        self.assertIn("Broken", report)
+
+    def test_timeout_persists_partial_pytest_output(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_timeout.py"
+            suite.write_text("def test_slow():\n    pass\n", encoding="utf-8")
+            partial_output = b"collected 1 item\nrunning slow test"
+
+            with patch(
+                "flaky_test_detector.execution.subprocess.run",
+                side_effect=subprocess.TimeoutExpired(
+                    ["python", "-m", "pytest"], 0.1, output=partial_output
+                ),
+            ):
+                detection = run_detection(
+                    suite, 1, root / "timeout.sqlite3", seed=5, timeout=0.1
+                )
+
+            stored = detection.run_details[0].output
+            report = render_report(detection)
+
+        self.assertIn("exceeded", detection.execution_error)
+        self.assertEqual(stored, partial_output.decode("utf-8"))
+        self.assertIn("collected 1 item", report)
 
     def test_intermittently_missing_and_skipped_tests_are_distinguished(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

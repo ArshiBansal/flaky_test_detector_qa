@@ -254,7 +254,14 @@ class CliErrorHandlingTests(unittest.TestCase):
             {summary.test_id: summary},
             execution_error="pytest timed out",
             run_details=[
-                RunDetail(1, 1, None, [result], execution_error="pytest timed out")
+                RunDetail(
+                    1,
+                    1,
+                    None,
+                    [result],
+                    execution_error="pytest timed out",
+                    output="partial output",
+                )
             ],
         )
 
@@ -263,6 +270,7 @@ class CliErrorHandlingTests(unittest.TestCase):
         self.assertEqual(payload["tests"][0]["observed"], 0)
         self.assertEqual(payload["tests"][0]["observations"][0]["outcome"], "passed")
         self.assertFalse(payload["tests"][0]["observations"][0]["completed"])
+        self.assertEqual(payload["runs"][0]["output"], "partial output")
 
 
 class CliIntegrationTests(unittest.TestCase):
@@ -325,6 +333,12 @@ class CliIntegrationTests(unittest.TestCase):
                 payload["tests"][0]["observation_status"],
                 "present in every completed run",
             )
+            self.assertEqual(
+                payload["tests"][0]["classification_history"][0]["classification"],
+                "flaky",
+            )
+            self.assertIn("pytest_version", payload["environment"])
+            self.assertIn("AssertionError", payload["runs"][0]["output"])
             self.assertTrue(report.exists())
 
             history = subprocess.run(
