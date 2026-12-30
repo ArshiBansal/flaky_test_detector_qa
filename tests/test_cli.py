@@ -45,6 +45,43 @@ class PythonArgumentTests(unittest.TestCase):
 
 
 class CliErrorHandlingTests(unittest.TestCase):
+    def test_run_rejects_report_database_path_collision(self):
+        stderr = StringIO()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            database = Path(temporary_directory) / "results.sqlite3"
+            with redirect_stderr(stderr):
+                result = main(
+                    [
+                        "run",
+                        "tests",
+                        "--db",
+                        str(database),
+                        "--report",
+                        str(database),
+                    ]
+                )
+
+        self.assertEqual(result, 2)
+        self.assertIn("HTML report path must be different", stderr.getvalue())
+
+    def test_report_rejects_report_database_path_collision(self):
+        stderr = StringIO()
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            database = Path(temporary_directory) / "results.sqlite3"
+            with redirect_stderr(stderr):
+                result = main(
+                    [
+                        "report",
+                        "--db",
+                        str(database),
+                        "--output",
+                        str(database),
+                    ]
+                )
+
+        self.assertEqual(result, 2)
+        self.assertIn("HTML report path must be different", stderr.getvalue())
+
     def test_oversized_seed_is_reported_without_traceback(self):
         stderr = StringIO()
         with tempfile.TemporaryDirectory() as temporary_directory:

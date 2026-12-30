@@ -61,6 +61,21 @@ class ReportTests(unittest.TestCase):
 
         self.assertEqual(historical_status(run, current), "Recovered")
 
+    def test_previous_flaky_test_that_is_not_evaluated_is_not_marked_insufficient_data(self):
+        current = ResultSummary("suite::test", "suite", "test")
+        previous = ResultSummary("suite::test", "suite", "test", passed=1, failed=1)
+        run = DetectionRun(
+            "current",
+            12,
+            2,
+            2,
+            {current.test_id: current},
+            comparison_session_id="previous",
+            previous_summaries={previous.test_id: previous},
+        )
+
+        self.assertEqual(historical_status(run, current), "Not evaluated")
+
     def test_incomplete_report_explains_execution_error(self):
         run = DetectionRun("session", 12, 2, 1, execution_error="pytest timed out")
         report = render_report(run)

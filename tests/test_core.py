@@ -46,6 +46,25 @@ class ParseJUnitTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].outcome, "passed")
 
+    def test_duplicate_testcase_ids_are_collapsed_by_highest_severity(self):
+        xml = """<testsuite>
+          <testcase classname="suite" name="test_duplicate" time="0.25">
+            <skipped message="first result" />
+          </testcase>
+          <testcase classname="suite" name="test_duplicate" time="0.75">
+            <failure message="second result">details</failure>
+          </testcase>
+        </testsuite>"""
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            path = Path(temporary_directory) / "duplicates.xml"
+            path.write_text(xml, encoding="utf-8")
+            results = parse_junit(path)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].outcome, "failed")
+        self.assertEqual(results[0].message, "second result")
+        self.assertEqual(results[0].duration, 1.0)
+
     def test_normalizes_invalid_and_non_finite_durations(self):
         xml = """<testsuite>
           <testcase classname="suite" name="not-a-number" time="invalid" />

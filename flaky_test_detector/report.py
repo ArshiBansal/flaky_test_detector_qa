@@ -25,8 +25,12 @@ def historical_status(run: DetectionRun, summary: TestSummary) -> str:
     if previous is not None and previous.classification in ("flaky", "broken"):
         if summary.classification == "stable":
             return "Recovered"
-        if summary.classification in ("broken", "insufficient data", "not evaluated"):
-            return "Still failing" if summary.classification == "broken" else "Insufficient data"
+        if summary.classification == "broken":
+            return "Still failing"
+        if summary.classification == "insufficient data":
+            return "Insufficient data"
+        if summary.classification == "not evaluated":
+            return "Not evaluated"
     return "No change"
 
 

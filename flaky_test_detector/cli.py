@@ -302,11 +302,21 @@ def _print_history(database: Path, limit: int) -> None:
         )
 
 
+def _validate_report_database_paths(database: Path, report: Path) -> None:
+    resolved_database = database.expanduser().resolve()
+    resolved_report = report.expanduser().resolve()
+    if resolved_database == resolved_report:
+        raise ValueError(
+            "HTML report path must be different from the SQLite database path"
+        )
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "run":
+            _validate_report_database_paths(arguments.db, arguments.report)
             detection = run_detection(
                 suite=arguments.suite,
                 runs=arguments.runs,
@@ -341,6 +351,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _print_history(arguments.db, arguments.limit)
             return 0
         if arguments.command == "report":
+            _validate_report_database_paths(arguments.db, arguments.output)
             detection = load_detection(arguments.db, arguments.session_id)
             report_path = write_report(detection, arguments.output)
             print("HTML report: {}".format(report_path))

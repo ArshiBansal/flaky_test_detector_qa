@@ -18,6 +18,7 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
     """Parse pytest's JUnit XML output into normalized per-test observations."""
     root = ET.parse(str(xml_path)).getroot()
     results: List[TestResult] = []
+    results_by_id: dict[str, TestResult] = {}
     for element in root.iter():
         if _local_name(element.tag) != "testcase":
             continue
@@ -45,5 +46,29 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
             )
         except ValueError:
             duration = 0.0
-        results.append(TestResult(test_id, classname, name, outcome, duration, message.strip()))
+        result = TestResult(test_id, classname, name, outcome, duration, message.strip())
+        existing = results_by_id.get(test_id)
+        if existing is None:
+            results_by_id[test_id] = result
+        else:
+            outcome_priority = {"skipped": 0, "passed": 1, "failed": 2}
+            if outcome_priority[result.outcome] > outcome_priority[existing.outcome]:
+                results_by_id[test_id] = TestResult(
+                    test_id,
+                    existing.classname,
+                    existing.name,
+                    result.outcome,
+                    existing.duration + result.duration,
+                    result.message,
+                )
+            else:
+                results_by_id[test_id] = TestResult(
+                    test_id,
+                    existing.classname,
+                    existing.name,
+                    existing.outcome,
+                    existing.duration + result.duration,
+                    existing.message,
+                )
+    results = list(results_by_id.values())
     return results
