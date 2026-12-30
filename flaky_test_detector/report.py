@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict
 
 from .core import DetectionRun, TestSummary
+from .metadata import validate_environment_metadata
 
 
 def historical_status(run: DetectionRun, summary: TestSummary) -> str:
@@ -15,9 +16,12 @@ def historical_status(run: DetectionRun, summary: TestSummary) -> str:
     previous = run.previous_summaries.get(summary.test_id)
     if previous is None:
         return "Newly flaky" if summary.classification == "flaky" else "New test"
-    if summary.classification == "broken" and previous is not None:
+    if summary.classification == "broken":
         if previous.classification == "broken":
             return "Consistently failing"
+        if previous.classification == "flaky":
+            return "Still failing"
+        return "Newly failing"
     if summary.classification == "flaky":
         if previous is None or previous.classification != "flaky":
             return "Newly flaky"
@@ -151,20 +155,28 @@ def render_report(run: DetectionRun) -> str:
       <tbody>{}</tbody></table></div>""".format(
         history_headers, "\n".join(history_rows)
     )
-    environment_rows = "".join(
-        "<tr><th>{}</th><td>{}</td></tr>".format(
-            html.escape(key.replace("_", " ").title()), html.escape(value)
+    try:
+        environment = validate_environment_metadata(run.environment)
+    except ValueError as error:
+        environment_section = (
+            '<h2>Reproducibility environment</h2><div class="error">'
+            "Invalid environment metadata: {}</div>"
+        ).format(html.escape(str(error)))
+    else:
+        environment_rows = "".join(
+            "<tr><th>{}</th><td>{}</td></tr>".format(
+                html.escape(key.replace("_", " ").title()), html.escape(value)
+            )
+            for key, value in sorted(environment.items())
         )
-        for key, value in sorted(run.environment.items())
-    )
-    environment_section = (
-        """<h2>Reproducibility environment</h2>
+        environment_section = (
+            """<h2>Reproducibility environment</h2>
     <div class="card"><table><tbody>{}</tbody></table></div>""".format(
-            environment_rows
+                environment_rows
+            )
+            if environment_rows
+            else ""
         )
-        if environment_rows
-        else ""
-    )
     return """<!doctype html>
 <html lang="en">
 <head>

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, List, Optional, Sequence
 
+from .metadata import validate_environment_metadata
 from .models import (
     DetectionRun,
     RunDetail,
@@ -222,6 +223,18 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
             session_status,
             environment_json,
         ) = session
+        try:
+            environment_metadata = json.loads(environment_json)
+        except (TypeError, json.JSONDecodeError) as error:
+            raise ValueError(
+                "Invalid persisted environment metadata: expected valid JSON"
+            ) from error
+        try:
+            environment_metadata = validate_environment_metadata(environment_metadata)
+        except ValueError as error:
+            raise ValueError(
+                "Invalid persisted environment metadata: {}".format(error)
+            ) from error
         rows = connection.execute(
             """SELECT runs.run_number, runs.seed, runs.return_code,
                       runs.execution_error, runs.output, test_results.test_id,
@@ -312,5 +325,5 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         previous_summaries=previous_summaries,
         session_status=session_status,
         history=history,
-        environment=json.loads(environment_json),
+        environment=environment_metadata,
     )

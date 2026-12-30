@@ -1,16 +1,93 @@
-import subprocess
+import json
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from flaky_test_detector.core import initialize_database, run_detection
+from flaky_test_detector.core import initialize_database, load_detection, run_detection
 from flaky_test_detector.report import historical_status, render_report
 
 
 class RunnerTests(unittest.TestCase):
+    def test_rejects_invalid_pytest_environment_metadata(self):
+        for metadata in (
+            [],
+            {"nested": {"value": "invalid"}},
+            {"number": 1},
+        ):
+            with (
+                self.subTest(metadata=metadata),
+                tempfile.TemporaryDirectory() as temporary_directory,
+            ):
+                root = Path(temporary_directory)
+                suite = root / "test_suite.py"
+                suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+                database = root / "results.sqlite3"
+
+                def fake_pytest(command, **kwargs):
+                    junit_path = Path(command[command.index("--junitxml") + 1])
+                    junit_path.write_text("<testsuites/>", encoding="utf-8")
+                    metadata_path = Path(kwargs["env"]["FLAKY_TEST_METADATA_FILE"])
+                    metadata_path.write_text(
+                        json.dumps(metadata), encoding="utf-8"
+                    )
+                    return subprocess.CompletedProcess(command, 0, stdout="")
+
+                with patch(
+                    "flaky_test_detector.execution.subprocess.run",
+                    side_effect=fake_pytest,
+                ):
+                    detection = run_detection(suite, 1, database)
+
+                self.assertIn(
+                    "valid pytest environment metadata", detection.execution_error
+                )
+                self.assertEqual(detection.environment, {})
+
+    def test_rejects_invalid_persisted_environment_metadata(self):
+        for index, metadata in enumerate(
+            (
+                "[]",
+                '{"nested": {"value": "invalid"}}',
+                '{"number": 1}',
+            )
+        ):
+            with (
+                self.subTest(metadata=metadata),
+                tempfile.TemporaryDirectory() as temporary_directory,
+            ):
+                database = Path(temporary_directory) / "results.sqlite3"
+                initialize_database(database)
+                connection = sqlite3.connect(str(database))
+                try:
+                    connection.execute(
+                        """INSERT INTO sessions
+                           (session_id, suite_path, base_seed, requested_runs,
+                            minimum_observations, started_at, status, environment_json)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            "session-{}".format(index),
+                            "suite.py",
+                            12,
+                            1,
+                            2,
+                            "2024-01-01T00:00:00+00:00",
+                            "complete",
+                            metadata,
+                        ),
+                    )
+                    connection.commit()
+                finally:
+                    connection.close()
+
+                with self.assertRaisesRegex(
+                    ValueError, "Invalid persisted environment metadata"
+                ):
+                    load_detection(database, "session-{}".format(index))
+
     def test_rejects_integer_values_that_sqlite_cannot_store(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

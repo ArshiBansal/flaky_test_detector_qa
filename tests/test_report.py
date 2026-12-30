@@ -61,6 +61,53 @@ class ReportTests(unittest.TestCase):
 
         self.assertEqual(historical_status(run, current), "Recovered")
 
+    def test_broken_classification_is_newly_failing_after_nonfailing_history(self):
+        run = DetectionRun("current", 12, 2, 2, comparison_session_id="previous")
+        current = ResultSummary("suite::test", "suite", "test", failed=2)
+
+        for previous in (
+            ResultSummary("suite::test", "suite", "test", passed=2),
+            ResultSummary(
+                "suite::test",
+                "suite",
+                "test",
+                passed=1,
+                failed=1,
+                minimum_observations=3,
+            ),
+        ):
+            with self.subTest(previous=previous.classification):
+                run.previous_summaries = {previous.test_id: previous}
+                self.assertEqual(historical_status(run, current), "Newly failing")
+
+    def test_broken_classification_preserves_failing_history_statuses(self):
+        run = DetectionRun("current", 12, 2, 2, comparison_session_id="previous")
+        current = ResultSummary("suite::test", "suite", "test", failed=2)
+        previously_flaky = ResultSummary(
+            "suite::test", "suite", "test", passed=1, failed=1
+        )
+        previously_broken = ResultSummary("suite::test", "suite", "test", failed=2)
+
+        run.previous_summaries = {previously_flaky.test_id: previously_flaky}
+        self.assertEqual(historical_status(run, current), "Still failing")
+
+        run.previous_summaries = {previously_broken.test_id: previously_broken}
+        self.assertEqual(historical_status(run, current), "Consistently failing")
+
+    def test_invalid_environment_metadata_is_reported_without_crashing(self):
+        for metadata in (
+            [],
+            {"nested": {"value": "invalid"}},
+            {"number": 1},
+        ):
+            with self.subTest(metadata=metadata):
+                run = DetectionRun("session", 12, 1, 1, environment=metadata)
+
+                report = render_report(run)
+
+                self.assertIn("Invalid environment metadata", report)
+                self.assertIn("string keys and string values", report)
+
     def test_previous_flaky_test_that_is_not_evaluated_is_not_marked_insufficient_data(self):
         current = ResultSummary("suite::test", "suite", "test")
         previous = ResultSummary("suite::test", "suite", "test", passed=1, failed=1)

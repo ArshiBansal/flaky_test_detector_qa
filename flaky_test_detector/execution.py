@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from .junit import parse_junit
+from .metadata import validate_environment_metadata
 from .models import DetectionRun, RunDetail, TestResult
 from .storage import (
     _create_session,
@@ -181,12 +182,12 @@ def run_detection(
                 )
             if metadata_path.exists():
                 try:
-                    environment_metadata = json.loads(
-                        metadata_path.read_text(encoding="utf-8")
+                    environment_metadata = validate_environment_metadata(
+                        json.loads(metadata_path.read_text(encoding="utf-8"))
                     )
-                except (OSError, json.JSONDecodeError) as error:
+                except (OSError, ValueError) as error:
                     execution_error = (
-                        "Could not read pytest environment metadata for run {}: {}"
+                        "Could not read valid pytest environment metadata for run {}: {}"
                         .format(run_number, error)
                     )
 
