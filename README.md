@@ -2,12 +2,10 @@
 
 <img src="assets/flaky-test-detector-banner.svg" alt="Flaky Test Detector: repeat seeded pytest runs and find inconsistent outcomes. A terminal shows the command flaky run tests/ --runs 30 with a typewriter-style reveal. Uses pytest, seeded runs, SQLite, and an HTML report." width="100%">
 
-A Python command-line tool that runs a pytest suite repeatedly with recorded seeds, saves JUnit outcomes in SQLite, compares sessions for the same suite, and generates a standalone HTML report.
+A Python command-line tool that gives pytest repeated, seeded runs, saves JUnit outcomes in SQLite, compares sessions for the same suite, and creates a standalone HTML report. When a test's behavior changes from run to run, the report helps you follow the clues.
 
 > [!NOTE]
-> A passing run does not prove a test is deterministic: ~~one pass is enough~~ the detector compares non-skipped outcomes across repeated runs.
-
----
+> One green run is a clue, not a verdict: ~~one pass is enough~~ the detector compares non-skipped outcomes across repeated runs.
 
 ### 🧭 Jump to a section
 
@@ -15,10 +13,9 @@ A Python command-line tool that runs a pytest suite repeatedly with recorded see
 
 **Reference:** [CLI options](#cli-options) · [Exit codes and files](#exit-codes-and-saved-files) · [Understand the results](#understand-the-results) · [Database and reports](#database-and-reports)
 
-**More:** [Workflow tips](#workflow-tips-and-troubleshooting) · [Development and CI](#development-and-ci) · [License](#license) · [The case continues](#the-case-continues)
+**More:** [Workflow tips](#workflow-tips-and-troubleshooting) · [Development and CI](#development-and-ci) · [License](#license)
 
-<a id="at-a-glance"></a>
-## At a glance 🧭
+<h2 id="at-a-glance"><img src="assets/section-headings/at-a-glance.svg" alt="At a glance. A local, repeatable pytest workflow." width="760" height="72"></h2>
 
 - **Python:** 3.11 or newer
 - **pytest:** 7.0 or newer
@@ -26,36 +23,35 @@ A Python command-line tool that runs a pytest suite repeatedly with recorded see
 - **Outputs:** local SQLite history and a standalone HTML report; optionally, structured JSON
 - **Scope:** local pytest detection, not a hosted dashboard, machine-learning service, parallel runner, or alerting system
 
-<a id="quick-start"></a>
-## Quick start 🚀
+<h2 id="quick-start"><img src="assets/section-headings/quick-start.svg" alt="Quick start. Install once, then run detection against your suite." width="760" height="72"></h2>
 
-Install the project and its declared runtime dependency in your environment:
+Install the project and its declared runtime dependency in the environment where you plan to run detection:
 
 ```shell
+# One install, then you're on the trail
 python -m pip install .
 ```
 
-Run a suite from a source checkout:
+From a source checkout, give the sample suite ten chances to show its seed-sensitive side:
 
 ```shell
-python flaky.py run tests/ --runs 30
+python flaky.py run sample_tests/ --runs 10
 ```
 
-Or, after installation:
+After installation, the same investigation starts with:
 
 ```shell
-flaky run tests/ --runs 30
+flaky run sample_tests/ --runs 10
 ```
 
-Each iteration starts pytest in a fresh subprocess. Seeds are recorded with the results; `--seed` sets the base seed, and each run increments it by one. Test collection order is randomized, and Python's `random` module and, when installed, NumPy's `numpy.random` are seeded separately for each test.
+Every iteration starts pytest in a fresh subprocess: a new run, a new clue. Seeds are saved with the results; `--seed` sets the starting seed, and each run increments it by one. Test collection order is randomized, and Python's `random` module and, when installed, NumPy's `numpy.random` are seeded separately for each test.
 
 ```shell
-# Reproduce a seed sequence and write structured output
-flaky run tests/ --runs 30 --seed 20 --json
+# Repeat this seed sequence; JSON goes to stdout and the HTML report is still saved
+flaky run sample_tests/ --runs 10 --seed 20 --json
 ```
 
-<a id="detection-flow"></a>
-## Detection flow 🔄
+<h2 id="detection-flow"><img src="assets/section-headings/detection-flow.svg" alt="Detection flow. From a seeded pytest run to a saved report." width="760" height="72"></h2>
 
 ```mermaid
 flowchart LR
@@ -79,139 +75,139 @@ flowchart LR
     class F,H,I result
 ```
 
-<a id="run-and-replay"></a>
-## Run and replay 🎲
+<h2 id="run-and-replay"><img src="assets/section-headings/run-and-replay.svg" alt="Run and replay. Follow a recorded seed back to one test." width="760" height="72"></h2>
 
-Set `--seed` to make the run-level seed sequence repeatable:
+Want to retrace a whole run sequence? Give it a base seed:
 
 ```shell
-flaky run tests/ --runs 10 --seed 20
+flaky run sample_tests/ --runs 10 --seed 20
 ```
 
 To replay one test from a source checkout, use its pytest node ID and the exact **run-level seed** recorded for that test. Set `--runs 1` so the supplied seed is used unchanged:
 
 ```shell
-python flaky.py run tests/test_mod.py::test_case --runs 1 --seed 42 --db .flaky/results.sqlite3
+# Replace 42 with the seed recorded for this test
+python flaky.py run sample_tests/test_sample_suite.py::test_seed_sensitive_example --runs 1 --seed 42 --db .flaky/results.sqlite3
 ```
 
-Replace `42` with the run-level seed shown in the previous session's output or JSON; it can differ from that session's base seed. The replay is saved as a new session in the same SQLite database and produces the normal console or JSON output and HTML report.
+Use the run-level seed shown in the previous session's output or JSON; it can differ from that session's base seed. The replay becomes a new session in the same SQLite database and produces the usual console or JSON output and HTML report.
 
-Use `--python` to run pytest with the target project's Python executable, for example on Windows:
+If your suite lives in another environment, point `--python` at that environment's interpreter (with pytest and the suite's dependencies installed). For example, on Windows:
 
 ```shell
 flaky run tests/ --python .venv\Scripts\python.exe
 ```
 
-The default is the same interpreter running `flaky`. Pytest runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. This keeps relative test-data paths independent of the directory used to invoke an absolute suite path.
+By default, pytest uses the same interpreter running `flaky`. It runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. That keeps relative test-data paths on the right trail, even when you pass an absolute suite path.
 
-<a id="cli-options"></a>
-## CLI options ⚙️
+<h2 id="cli-options"><img src="assets/section-headings/cli-options.svg" alt="CLI options. Tune runs, reports, and CI behavior." width="760" height="72"></h2>
 
 | Option | Default | Description |
 |---|---|---|
-| `--python PATH` | Current interpreter | Python executable used to run pytest |
-| `--runs N` | `30` | Number of pytest executions; must be positive |
-| `--min-observations N` | `2` | Minimum non-skipped observations required to classify a test as flaky |
-| `--seed N` | Random | Base seed; each run increments it by one |
-| `--db PATH` | `.flaky/results.sqlite3` | SQLite database for detection history |
-| `--report PATH` | `flaky-report.html` | Standalone HTML report path |
-| `--timeout SECONDS` | No timeout | Maximum time allowed for each pytest execution |
-| `--json` | Off | Print per-run and per-test observations as JSON |
-| `--fail-on flaky\|broken\|any` | Off | Exit with status 1 when the selected classification is found |
+| **`--python PATH`** | *Current interpreter* | Python executable used to run pytest |
+| **`--runs N`** | `30` | *Positive* number of pytest executions |
+| **`--min-observations N`** | `2` | Minimum *non-skipped* observations required for a flaky classification |
+| **`--seed N`** | *Random* | Starting seed; *each run* increments it by one |
+| **`--db PATH`** | `.flaky/results.sqlite3` | SQLite database for session history |
+| **`--report PATH`** | `flaky-report.html` | Destination for the standalone HTML report |
+| **`--timeout SECONDS`** | *No timeout* | Maximum time allowed *per pytest execution* |
+| **`--json`** | *Off* | Print per-run and per-test observations as JSON |
+| **`--fail-on flaky\|broken\|any`** | *Off* | Exit with status `1` when the selected classification is found |
 
-Finding flaky or broken tests is informational by default and exits successfully. Use `--fail-on flaky` or `--fail-on any` in CI to fail the job for those classifications; use `--fail-on broken` to fail only for broken tests. Execution errors exit with status 2. JSON goes to standard output; diagnostics go to standard error.
+By default, flaky and broken tests are findings, not command failures. Raise the flag in CI with `--fail-on flaky` or `--fail-on any`; choose `--fail-on broken` to gate only on broken tests. Execution errors exit with status 2. JSON goes to standard output; diagnostics go to standard error.
 
 Other commands:
 
 ```shell
-# List saved sessions
+# See the latest breadcrumbs in your saved sessions
 flaky history --db .flaky/results.sqlite3
 
-# Generate a report from the latest session, or specify a session ID
+# Refresh the latest report without rerunning pytest
 flaky report --db .flaky/results.sqlite3
+
+# Or inspect a particular session
 flaky report SESSION_ID --db .flaky/results.sqlite3 --output prior-run.html
 ```
 
-Run `flaky --version` for the installed version or `flaky COMMAND --help` for command-specific help.
+Use `flaky --version` to check the installed version, or `flaky COMMAND --help` when a command's options need a closer look.
 
-<a id="exit-codes-and-saved-files"></a>
-## Exit codes and saved files 📦
+<h2 id="exit-codes-and-saved-files"><img src="assets/section-headings/exit-codes-and-saved-files.svg" alt="Exit codes and saved files. Know what each command returns and writes." width="760" height="72"></h2>
 
 | Exit code | Meaning |
 |---|---|
-| `0` | The command completed. Pytest test failures are recorded as results; they do not by themselves mean detection failed. |
-| `1` | A `run` completed and found a classification selected by `--fail-on`. |
-| `2` | The command could not complete because of invalid input, an I/O or database error, or a pytest execution/JUnit/timeout error. |
+| **`0`** | Command completed. Test failures are recorded as results; *by themselves*, they do not mean detection failed. |
+| **`1`** | `run` completed and found a classification selected by `--fail-on`. |
+| **`2`** | Invalid input, I/O or database error, or pytest execution, JUnit, or timeout error. |
 
-| Artifact | Default | Notes |
+| Artifact | Default or destination | Details |
 |---|---|---|
-| SQLite history | `.flaky/results.sqlite3` | Use the same `--db` path with `run`, `history`, and `report` to access the same sessions. |
-| HTML report | `flaky-report.html` | Written by `run`; `--report` selects another path. `flaky report --output PATH` recreates a report from a saved session. |
-| JSON output | Standard output | `run --json` still writes the HTML report. Redirect standard output to save JSON; diagnostics remain on standard error. |
+| **SQLite history** | `.flaky/results.sqlite3` | Use the same `--db` path with `run`, `history`, and `report` to access the same sessions. |
+| **HTML report** | `flaky-report.html` | *Written by `run`.* Select another path with `--report`; `flaky report --output PATH` rebuilds it from a saved session. |
+| **JSON output** | *Standard output* | `run --json` still writes the HTML report. Redirect standard output to save JSON; diagnostics go to standard error. |
 
-<a id="understand-the-results"></a>
-## Understand the results 🔍
+<h2 id="understand-the-results"><img src="assets/section-headings/understand-the-results.svg" alt="Understand the results. Separate flaky outcomes from skips and missing tests." width="760" height="72"></h2>
 
-Classification uses non-skipped pass/fail observations in the current detection session. A flaky result requires at least `--min-observations` such observations; the default is `2`.
+For each test, the detector checks non-skipped pass/fail observations in the current session. A test is **Flaky** when it both passes and fails and meets `--min-observations` (default: `2`).
 
 | Classification | Meaning |
 |---|---|
-| **Stable** | At least one pass and no failures |
-| **Flaky** | At least one pass and one failure, with the configured minimum number of non-skipped observations |
-| **Broken** | Failures and no passes |
-| **Not evaluated** | Only skipped observations or no observations |
-| **Insufficient data** | Both passes and failures, but fewer than the configured minimum non-skipped observations |
+| **Stable** | At least one pass and *no failures* |
+| **Flaky** | At least one pass and one failure, with the configured minimum *non-skipped observations* |
+| **Broken** | Failures and *no passes* |
+| **Not evaluated** | *Only* skipped observations or no observations |
+| **Insufficient data** | Both passes and failures, but *fewer than the configured minimum* non-skipped observations |
 
-Failure rate is `failed / (passed + failed)`; skipped tests are excluded. Reports include pass, fail, and skip counts; executed outcomes; completed runs observed or missing; observation status; failure rate; and comparison status.
+```python
+# Skipped outcomes are excluded from executed and failure_rate.
+executed = passed + failed
+failure_rate = failed / executed if executed else 0.0
+flaky = passed > 0 and failed > 0 and executed >= min_observations
+```
 
-A skipped testcase is an observed outcome, not a missing run. Runs incomplete because of execution errors, timeouts, or invalid JUnit output are excluded from missing-run counts and classifications. The observation status distinguishes intermittently missing tests, consistently absent tests, intermittently skipped tests, and tests present in every completed run. Classification uses recorded pass/fail outcomes; observation status makes incomplete collection visible separately.
+Think of the classification as the verdict and observation status as the collection notes: both matter, and they answer different questions.
 
-If a completed run contains no test IDs, reports also show how many such runs occurred. Tests known from the previous session but absent from every current completed run are listed as not evaluated and consistently absent. JSON retains partial test observations from incomplete runs for diagnosis, marks them with `"completed": false`, and excludes them from aggregate counts.
-
-Each report compares the current session with the latest earlier completed session for the same suite path, identifying newly flaky, recovered, and consistently failing tests. A classification-history table also shows each observed test's classifications across earlier completed sessions. The selected minimum-observation threshold is saved with each session, including in databases upgraded from the earlier schema.
-
-Captured pytest output is retained per run, including partial output from timeouts, and is available in JSON and expandable sections of the HTML report.
+- **Failure rate and report fields:** `failed / (passed + failed)`; skipped tests are excluded. Reports show pass/fail/skip counts, executed outcomes, completed runs observed or missing, observation status, failure rate, and comparison status.
+  > *pass/fail counts → failure rate; skipped outcomes → excluded*
+- **Skipped, missing, and incomplete runs:** A skip is an observation; a missing test was absent from a completed run. Runs incomplete because of execution errors, timeouts, or invalid JUnit are excluded from missing-run counts and classifications. Observation status distinguishes intermittently missing tests, consistently absent tests, intermittently skipped tests, tests skipped in every completed run, and tests present in every completed run.
+  > *skip → observed; missing → absent from completed run; incomplete → excluded from classification and missing-run counts*
+- **Empty runs, absent tests, and JSON:** Reports count completed runs with no test IDs. A test known from the previous session but absent from every current completed run is listed as not evaluated and consistently absent. JSON retains partial observations from incomplete runs with `"completed": false` for diagnosis, but excludes them from aggregate counts.
+  > *empty completed run → counted; partial JSON → diagnosis, not aggregate counts*
+- **Session history and threshold:** Reports compare with the latest earlier completed session for the same suite path and identify newly flaky, recovered, and consistently failing tests. Classification history spans earlier completed sessions; each session also saves its minimum-observation threshold, including in databases upgraded from the earlier schema.
+  > *same suite path → prior completed session → classification trend*
+- **Captured pytest output:** Output is kept per run and shown in JSON and expandable HTML sections, including partial output from timeouts. Even a run that times out can leave a useful clue.
+  > *pytest output + run seed → report details → replay the suspect*
 
 > [!IMPORTANT]
-> Reproducibility is *best-effort*. For the closest replay, keep the <u>project, Python and pytest versions, dependencies, environment, and base seed</u> the same. The detector does not seed third-party random generators other than optional NumPy `numpy.random`, and cannot eliminate nondeterminism from time, network services, concurrency, operating-system scheduling, or external state.
+> Reproducibility is *best-effort*, not a crystal ball. For the closest replay, keep the <u>project, Python and pytest versions, dependencies, environment, and base seed</u> the same. The detector seeds Python's `random` and optional NumPy `numpy.random`; other third-party random generators are not seeded. Time, network services, concurrency, operating-system scheduling, and external state can still add surprises.
 
-<a id="database-and-reports"></a>
-## Database and reports 🗃️
+<h2 id="database-and-reports"><img src="assets/section-headings/database-and-reports.svg" alt="Database and reports. Keep session history and portable HTML reports." width="760" height="72"></h2>
 
-The SQLite database is local to the selected `--db` path (by default `.flaky/results.sqlite3`). It records detection sessions, each iteration's seed and pytest exit code, captured output, environment metadata, and individual test results, durations, and messages. Reports and database files remain on the machine unless you explicitly share them. Use a separate `--db` path for concurrent detection processes against different suites.
+The SQLite database stays local at the selected `--db` path (by default `.flaky/results.sqlite3`). It keeps sessions, each iteration's seed and pytest exit code, captured output, environment metadata, and individual test results, durations, and messages. Reports and database files stay on your machine unless you choose to share them. Use a separate `--db` path when running concurrent detection processes against different suites.
 
-`sample_tests/` contains one stable test and one intentionally seed-sensitive test; running it multiple times should produce a flaky classification. `sample_report.html` is an example report generated from that suite.
+`sample_tests/` contains one stable test and one deliberately seed-sensitive test; run it several times to see a flaky classification in action. `sample_report.html` is an example report from that suite.
 
-<a id="workflow-tips-and-troubleshooting"></a>
-## Workflow tips and troubleshooting 🛠️
+<h2 id="workflow-tips-and-troubleshooting"><img src="assets/section-headings/workflow-tips-and-troubleshooting.svg" alt="Workflow tips and troubleshooting. Practical checks for common investigation blockers." width="760" height="72"></h2>
 
-- **Trying to expose a rare flake?** Increase `--runs`; a finite session can miss intermittent failures. Check observation status as well as classification so skipped or missing tests aren't mistaken for stable results.
-- **Detection stops before all runs finish?** Check the console diagnostic and the HTML report's run details and captured pytest output. If you set `--timeout`, confirm it allows enough time for each pytest execution.
-- **History or report can't find a session?** Use the same `--db` path that was used for `run`; otherwise the command reads a different local database.
+- **Is a rare flake playing hide-and-seek?** Increase `--runs`; a finite session can miss intermittent failures. Check observation status as well as classification so skipped or missing tests aren't mistaken for stable results.
+- **Did detection stop early?** Check the console diagnostic and the HTML report's run details and captured pytest output. If you set `--timeout`, make sure each pytest run has enough time to finish.
+- **Can't find a session in history or a report?** Use the same `--db` path as `run`; otherwise you're checking a different local database.
 
-<a id="development-and-ci"></a>
-## Development and CI 🧰
+<h2 id="development-and-ci"><img src="assets/section-headings/development-and-ci.svg" alt="Development and CI. Test locally and keep reports as workflow artifacts." width="760" height="72"></h2>
 
-Implementation is separated by responsibility: `models.py` holds result models and classification, `junit.py` parses pytest XML, `storage.py` handles SQLite, and `execution.py` runs and reloads detections. `core.py` retains compatibility imports.
+The code has a few focused jobs: `models.py` holds result models and classification, `junit.py` parses pytest XML, `storage.py` handles SQLite, and `execution.py` runs and reloads detections. `core.py` keeps compatibility imports around.
 
-Run the unit tests:
+Give the unit tests a turn:
 
 ```shell
+# Check the detector itself before sending it to CI
 python -m pytest tests/ -q
 ```
 
-The GitHub Actions workflow runs on pushes, pull requests, and manual dispatch with Python 3.11–3.14. It runs the unit tests, detects results in the sample suite, and uploads `flaky-report.html` as a workflow artifact. Add `--fail-on any` to a detection command in CI to fail the job when flaky or broken tests are found; omit it to keep detection informational.
+The GitHub Actions workflow runs on pushes, pull requests, and manual dispatch with Python 3.11–3.14. It runs the unit tests, checks the sample suite, and uploads `flaky-report.html` as a workflow artifact. Add `--fail-on any` to a detection command in CI to fail the job when flaky or broken tests are found; leave it out to keep findings informational.
 
-<a id="license"></a>
-## License 📜
+<h2 id="license"><img src="assets/section-headings/license.svg" alt="License. MIT licensed with clear terms for reuse." width="760" height="72"></h2>
 
 This project is distributed under the [MIT License](LICENSE).
 
----
-
-<a id="the-case-continues"></a>
-## The case continues 🐛🔎
-
-<img src="assets/test-detective-mascot.svg" alt="A friendly teal beetle test detective in a slate cap inspects a green checkmark through a blue magnifying glass." width="180">
-
-Every test leaves clues. Follow the seed, compare the runs, and let the next report tell you what changed.
+> [!TIP]
+> 🔎 **Next clue:** Run it, note the seed, replay the suspect. The seed is your breadcrumb back to the test. [Start with Quick start →](#quick-start)
