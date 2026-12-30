@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="72" viewBox="0 0 760 72" role="img" aria-labelledby="title description">
+  <title id="title">Development and CI</title>
+  <desc id="description">Test locally and keep reports as workflow artifacts.</desc>
+  <path d="M10 12v48" stroke="#16a34a" stroke-width="4" stroke-linecap="round"/>
+  <rect x="25" y="16" width="40" height="40" rx="12" fill="#dcfce7"/>
+  <circle cx="45" cy="27" r="3" fill="#16a34a"/>
+  <text x="45" y="47" text-anchor="middle" fill="#14532d" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700">10</text>
+  <mask id="reveal" maskUnits="userSpaceOnUse" x="75" y="0" width="680" height="72">
+    <rect x="75" y="0" width="680" height="72" fill="#000"/>
+    <rect x="75" y="0" width="680" height="72" fill="#fff">
+      <animate attributeName="width" from="0" to="680" begin=".12s" dur="1.2s" fill="freeze"/>
+    </rect>
+  </mask>
+  <g mask="url(#reveal)" font-family="Segoe UI, Arial, sans-serif">
+    <text x="80" y="32" fill="#0f172a" font-size="24" font-weight="700">Development and CI</text>
+    <text x="80" y="55" fill="#475569" font-size="14">Test locally and keep reports as workflow artifacts.</text>
+  </g>
+</svg>
