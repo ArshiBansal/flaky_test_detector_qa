@@ -7,7 +7,18 @@ A Python command-line tool that runs a pytest suite repeatedly with recorded see
 > [!NOTE]
 > A passing run does not prove a test is deterministic: ~~one pass is enough~~ the detector compares non-skipped outcomes across repeated runs.
 
-## At a glance
+---
+
+### 🧭 Jump to a section
+
+**Start here:** [At a glance](#at-a-glance) · [Quick start](#quick-start) · [Detection flow](#detection-flow) · [Run and replay](#run-and-replay)
+
+**Reference:** [CLI options](#cli-options) · [Exit codes and files](#exit-codes-and-saved-files) · [Understand the results](#understand-the-results) · [Database and reports](#database-and-reports)
+
+**More:** [Workflow tips](#workflow-tips-and-troubleshooting) · [Development and CI](#development-and-ci) · [License](#license) · [The case continues](#the-case-continues)
+
+<a id="at-a-glance"></a>
+## At a glance 🧭
 
 - **Python:** 3.11 or newer
 - **pytest:** 7.0 or newer
@@ -15,7 +26,8 @@ A Python command-line tool that runs a pytest suite repeatedly with recorded see
 - **Outputs:** local SQLite history and a standalone HTML report; optionally, structured JSON
 - **Scope:** local pytest detection, not a hosted dashboard, machine-learning service, parallel runner, or alerting system
 
-## Quick start
+<a id="quick-start"></a>
+## Quick start 🚀
 
 Install the project and its declared runtime dependency in your environment:
 
@@ -42,7 +54,8 @@ Each iteration starts pytest in a fresh subprocess. Seeds are recorded with the 
 flaky run tests/ --runs 30 --seed 20 --json
 ```
 
-## Detection flow
+<a id="detection-flow"></a>
+## Detection flow 🔄
 
 ```mermaid
 flowchart LR
@@ -66,7 +79,8 @@ flowchart LR
     class F,H,I result
 ```
 
-## Run and replay
+<a id="run-and-replay"></a>
+## Run and replay 🎲
 
 Set `--seed` to make the run-level seed sequence repeatable:
 
@@ -90,7 +104,8 @@ flaky run tests/ --python .venv\Scripts\python.exe
 
 The default is the same interpreter running `flaky`. Pytest runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. This keeps relative test-data paths independent of the directory used to invoke an absolute suite path.
 
-## CLI options
+<a id="cli-options"></a>
+## CLI options ⚙️
 
 | Option | Default | Description |
 |---|---|---|
@@ -119,7 +134,8 @@ flaky report SESSION_ID --db .flaky/results.sqlite3 --output prior-run.html
 
 Run `flaky --version` for the installed version or `flaky COMMAND --help` for command-specific help.
 
-## Exit codes and saved files
+<a id="exit-codes-and-saved-files"></a>
+## Exit codes and saved files 📦
 
 | Exit code | Meaning |
 |---|---|
@@ -133,7 +149,8 @@ Run `flaky --version` for the installed version or `flaky COMMAND --help` for co
 | HTML report | `flaky-report.html` | Written by `run`; `--report` selects another path. `flaky report --output PATH` recreates a report from a saved session. |
 | JSON output | Standard output | `run --json` still writes the HTML report. Redirect standard output to save JSON; diagnostics remain on standard error. |
 
-## Understand the results
+<a id="understand-the-results"></a>
+## Understand the results 🔍
 
 Classification uses non-skipped pass/fail observations in the current detection session. A flaky result requires at least `--min-observations` such observations; the default is `2`.
 
@@ -158,19 +175,22 @@ Captured pytest output is retained per run, including partial output from timeou
 > [!IMPORTANT]
 > Reproducibility is *best-effort*. For the closest replay, keep the <u>project, Python and pytest versions, dependencies, environment, and base seed</u> the same. The detector does not seed third-party random generators other than optional NumPy `numpy.random`, and cannot eliminate nondeterminism from time, network services, concurrency, operating-system scheduling, or external state.
 
-## Database and reports
+<a id="database-and-reports"></a>
+## Database and reports 🗃️
 
 The SQLite database is local to the selected `--db` path (by default `.flaky/results.sqlite3`). It records detection sessions, each iteration's seed and pytest exit code, captured output, environment metadata, and individual test results, durations, and messages. Reports and database files remain on the machine unless you explicitly share them. Use a separate `--db` path for concurrent detection processes against different suites.
 
 `sample_tests/` contains one stable test and one intentionally seed-sensitive test; running it multiple times should produce a flaky classification. `sample_report.html` is an example report generated from that suite.
 
-## Workflow tips and troubleshooting
+<a id="workflow-tips-and-troubleshooting"></a>
+## Workflow tips and troubleshooting 🛠️
 
 - **Trying to expose a rare flake?** Increase `--runs`; a finite session can miss intermittent failures. Check observation status as well as classification so skipped or missing tests aren't mistaken for stable results.
 - **Detection stops before all runs finish?** Check the console diagnostic and the HTML report's run details and captured pytest output. If you set `--timeout`, confirm it allows enough time for each pytest execution.
 - **History or report can't find a session?** Use the same `--db` path that was used for `run`; otherwise the command reads a different local database.
 
-## Development and CI
+<a id="development-and-ci"></a>
+## Development and CI 🧰
 
 Implementation is separated by responsibility: `models.py` holds result models and classification, `junit.py` parses pytest XML, `storage.py` handles SQLite, and `execution.py` runs and reloads detections. `core.py` retains compatibility imports.
 
@@ -182,6 +202,16 @@ python -m pytest tests/ -q
 
 The GitHub Actions workflow runs on pushes, pull requests, and manual dispatch with Python 3.11–3.14. It runs the unit tests, detects results in the sample suite, and uploads `flaky-report.html` as a workflow artifact. Add `--fail-on any` to a detection command in CI to fail the job when flaky or broken tests are found; omit it to keep detection informational.
 
-## License
+<a id="license"></a>
+## License 📜
 
 This project is distributed under the [MIT License](LICENSE).
+
+---
+
+<a id="the-case-continues"></a>
+## The case continues 🐛🔎
+
+<img src="assets/test-detective-mascot.svg" alt="A friendly teal beetle test detective in a slate cap inspects a green checkmark through a blue magnifying glass." width="180">
+
+Every test leaves clues. Follow the seed, compare the runs, and let the next report tell you what changed.

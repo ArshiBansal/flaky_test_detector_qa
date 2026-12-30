@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220" role="img" aria-labelledby="title description">
+  <title id="title">Test detective beetle</title>
+  <desc id="description">A friendly teal beetle detective in a slate cap holds a blue magnifying glass over a green checkmark.</desc>
+  <path d="M37 181c34 22 107 22 151-2 17-9 24-22 16-32-14-17-47-10-79-5-42 6-84 6-100 20-8 7-4 14 12 19z" fill="#e2e8f0"/>
+  <g stroke="#334155" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="m93 141-24 21m53-14-8 29m37-33 10 28"/>
+    <path d="m84 113-23-14m35-6-19-24"/>
+  </g>
+  <path d="M74 126c0-35 22-62 58-62s61 28 61 66c0 31-23 51-61 51-35 0-58-20-58-55z" fill="#14b8a6" stroke="#0f766e" stroke-width="5"/>
+  <path d="M132 68c-1 35-1 70 0 109" stroke="#0f766e" stroke-width="4" stroke-linecap="round"/>
+  <path d="M87 108c14-14 27-21 45-22m-44 51c15 11 29 16 44 17" stroke="#5eead4" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <circle cx="130" cy="63" r="29" fill="#2dd4bf" stroke="#0f766e" stroke-width="5"/>
+  <circle cx="121" cy="62" r="4" fill="#0f172a"/>
+  <circle cx="140" cy="62" r="4" fill="#0f172a"/>
+  <path d="M121 74q9 8 18 0" fill="none" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+  <path d="M118 36c-6-14-16-18-26-16m45 16c7-13 18-16 27-13" fill="none" stroke="#334155" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="91" cy="19" r="5" fill="#a78bfa"/>
+  <circle cx="165" cy="22" r="5" fill="#60a5fa"/>
+  <path d="M101 42c8-17 20-24 35-24 14 0 25 6 33 20l-5 8c-18-7-39-8-61-4z" fill="#334155"/>
+  <path d="M101 43c22-5 46-4 67 4" fill="none" stroke="#a78bfa" stroke-width="7" stroke-linecap="round"/>
+  <path d="M103 35c10-15 21-20 34-20 15 0 26 6 34 19" fill="none" stroke="#475569" stroke-width="6" stroke-linecap="round"/>
+  <g transform="rotate(-12 224 105)">
+    <circle cx="218" cy="101" r="39" fill="#dbeafe" fill-opacity=".72" stroke="#2563eb" stroke-width="10"/>
+    <path d="m245 131 25 28" stroke="#334155" stroke-width="13" stroke-linecap="round"/>
+    <path d="m203 101 10 10 20-23" fill="none" stroke="#16a34a" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <path d="m202 41 5-11m30 7 9-10m4 37 12-4" stroke="#60a5fa" stroke-width="4" stroke-linecap="round"/>
+</svg>
