@@ -12,7 +12,7 @@
     </rect>
   </mask>
   <g mask="url(#reveal)" font-family="Segoe UI, Arial, sans-serif">
-    <text x="80" y="32" fill="#0f172a" font-size="24" font-weight="700">Understand the results</text>
-    <text x="80" y="55" fill="#475569" font-size="14">Separate flaky outcomes from skips and missing tests.</text>
+    <text x="80" y="32" fill="#7fb3ff" font-size="24" font-weight="700">Understand the results</text>
+    <text x="80" y="55" fill="#cbd5e1" font-size="14">Separate flaky outcomes from skips and missing tests.</text>
   </g>
 </svg>
