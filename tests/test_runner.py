@@ -164,6 +164,49 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(session_status, "complete")
             self.assertEqual(result_count, 1)
 
+    def test_invalid_utf8_output_does_not_leave_detection_running(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_invalid_output.py"
+            suite.write_text(
+                "import os\n"
+                "def test_emits_invalid_utf8():\n"
+                "    os.write(1, b'\\xff')\n"
+                "    assert True\n",
+                encoding="utf-8",
+            )
+            (root / "pytest.ini").write_text(
+                "[pytest]\naddopts = -s\n", encoding="utf-8"
+            )
+            database = root / "invalid-output.sqlite3"
+
+            with patch(
+                "flaky_test_detector.execution.subprocess.run",
+                wraps=subprocess.run,
+            ) as run_process:
+                detection = run_detection(suite, 1, database, seed=41, timeout=30)
+
+            self.assertEqual(run_process.call_args.kwargs["encoding"], "utf-8")
+            self.assertEqual(run_process.call_args.kwargs["errors"], "replace")
+            self.assertIsNone(detection.execution_error)
+            self.assertEqual(detection.completed_runs, 1)
+            connection = sqlite3.connect(str(database))
+            try:
+                session_status = connection.execute(
+                    "SELECT status FROM sessions WHERE session_id = ?",
+                    (detection.session_id,),
+                ).fetchone()[0]
+                result_count = connection.execute(
+                    """SELECT COUNT(*) FROM test_results
+                       JOIN runs USING (run_id) WHERE session_id = ?""",
+                    (detection.session_id,),
+                ).fetchone()[0]
+            finally:
+                connection.close()
+
+            self.assertEqual(session_status, "complete")
+            self.assertEqual(result_count, 1)
+
     def test_node_id_replay_runs_only_the_selected_test_and_persists_its_seed(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
