@@ -1,5 +1,3 @@
-# Flaky Test Detector
-
 <img src="assets/flaky-test-detector-banner.svg" alt="Flaky Test Detector: repeat seeded pytest runs and find inconsistent outcomes. A terminal shows the command flaky run tests/ --runs 30 with a typewriter-style reveal. Uses pytest, seeded runs, SQLite, and an HTML report." width="100%">
 
 A Python command-line tool that gives pytest repeated, seeded runs, saves JUnit outcomes in SQLite, compares sessions for the same suite, and creates a standalone HTML report. When a test's behavior changes from run to run, the report helps you follow the clues.
