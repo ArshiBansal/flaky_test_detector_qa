@@ -96,7 +96,7 @@ If your suite lives in another environment, point `--python` at that environment
 flaky run tests/ --python .venv\Scripts\python.exe
 ```
 
-The HTML report includes the focused failure message and traceback, run number, seed, and a replay command for each failed observation. Detection records the interpreter and working directory used for pytest so the replay uses the same values. By default, pytest runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. Override it with `--cwd PATH`; this also keeps relative test-data paths on the right trail when passing an absolute suite path.
+The HTML report includes the focused failure message and traceback, run number, seed, and a replay command for each failed observation. Pytest's exact node ID is persisted, so replay targets the recorded parameter case as well as the test function. Detection records the interpreter and working directory used for pytest so the replay uses the same values. Existing database rows predate exact node IDs, so replay commands are available for newly recorded observations. By default, pytest runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. Override it with `--cwd PATH`; this also keeps relative test-data paths on the right trail when passing an absolute suite path.
 
 <h2 id="cli-options"><img src="assets/section-headings/cli-options.svg" alt="CLI options. Tune runs, reports, and CI behavior." width="760" height="72"></h2>
 
@@ -189,7 +189,7 @@ Think of the classification as the verdict and observation status as the collect
 
 <h2 id="database-and-reports"><img src="assets/section-headings/database-and-reports.svg" alt="Database and reports. Keep session history and portable HTML reports." width="760" height="72"></h2>
 
-The SQLite database stays local at the selected `--db` path (by default `.flaky/results.sqlite3`). It keeps sessions, each iteration's seed and pytest exit code, captured output, environment metadata, and individual test results, durations, and messages. Reports and database files stay on your machine unless you choose to share them. Use a separate `--db` path when running concurrent detection processes against different suites.
+The SQLite database stays local at the selected `--db` path (by default `.flaky/results.sqlite3`). It keeps sessions, each iteration's seed and pytest exit code, captured output, environment metadata, and individual test results, durations, messages, and exact pytest node IDs. The selected interpreter also records a sorted manifest of installed distributions and its SHA-256 fingerprint. The HTML report compares the current fingerprint and manifest with the latest prior completed session for the same suite, listing added, removed, and version-changed packages; a difference can help investigate an environment-dependent flake, but does not by itself establish the cause. Older sessions without a dependency manifest are identified as unavailable for comparison. Reports and database files stay on your machine unless you choose to share them. Use a separate `--db` path when running concurrent detection processes against different suites.
 
 `sample_tests/` contains one stable test and one deliberately seed-sensitive test; run it several times to see a flaky classification in action. `sample_report.html` is an example report from that suite.
 

@@ -159,6 +159,13 @@ class RunnerTests(unittest.TestCase):
                        started_at TEXT NOT NULL, completed_at TEXT,
                        status TEXT NOT NULL)"""
                 )
+                connection.execute(
+                    """CREATE TABLE test_results (
+                       run_id INTEGER NOT NULL, test_id TEXT NOT NULL,
+                       classname TEXT NOT NULL, test_name TEXT NOT NULL,
+                       outcome TEXT NOT NULL, duration REAL NOT NULL,
+                       message TEXT NOT NULL, PRIMARY KEY (run_id, test_id))"""
+                )
                 connection.commit()
             finally:
                 connection.close()
@@ -177,6 +184,10 @@ class RunnerTests(unittest.TestCase):
                 run_columns = {
                     row[1] for row in connection.execute("PRAGMA table_info(runs)")
                 }
+                result_columns = {
+                    row[1]
+                    for row in connection.execute("PRAGMA table_info(test_results)")
+                }
             finally:
                 connection.close()
 
@@ -184,6 +195,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(default_value, "2")
         self.assertIn("environment_json", session_columns)
         self.assertIn("output", run_columns)
+        self.assertIn("node_id", result_columns)
 
     def test_uses_selected_python_executable_and_defaults_to_current_interpreter(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -247,6 +259,40 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(
             json.loads(detection.environment["pytest_args_json"]), pytest_args
         )
+
+    def test_reuses_dependency_manifest_across_repeated_pytest_processes(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+            manifests = []
+            cached_manifest = '["pytest==9.1.1"]'
+
+            def fake_pytest(command, **kwargs):
+                environment = kwargs["env"]
+                manifests.append(
+                    environment.get("FLAKY_TEST_DEPENDENCY_MANIFEST")
+                )
+                Path(environment["FLAKY_TEST_METADATA_FILE"]).write_text(
+                    json.dumps(
+                        {
+                            "dependency_manifest_json": cached_manifest,
+                            "dependency_fingerprint": "fingerprint",
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                junit_path = Path(command[command.index("--junitxml") + 1])
+                junit_path.write_text("<testsuites/>", encoding="utf-8")
+                return subprocess.CompletedProcess(command, 0, stdout="")
+
+            with patch(
+                "flaky_test_detector.execution.subprocess.run",
+                side_effect=fake_pytest,
+            ):
+                run_detection(suite, 2, root / "results.sqlite3", seed=3)
+
+        self.assertEqual(manifests, [None, cached_manifest])
 
     def test_invalid_working_directory_does_not_create_a_session_database(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -391,6 +437,38 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(stored_seed, replay_seed)
             self.assertEqual(stored_results, 1)
 
+    def test_persists_exact_parameterized_node_id_for_replay(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_parameterized.py"
+            suite.write_text(
+                "import pytest\n"
+                "@pytest.mark.parametrize('value', ['pass-case', 'fail case'])\n"
+                "def test_parameter(value):\n"
+                "    assert value != 'fail case'\n",
+                encoding="utf-8",
+            )
+            database = root / "parameterized.sqlite3"
+
+            detection = run_detection(suite, 1, database, seed=19)
+            reloaded = load_detection(database, detection.session_id)
+            failure = next(
+                result
+                for result in reloaded.run_details[0].tests
+                if result.outcome == "failed"
+            )
+            replay = run_detection(
+                Path(failure.node_id), 1, root / "replay.sqlite3", seed=19
+            )
+            report = render_report(reloaded)
+
+        expected_node_id = str(suite.resolve()) + "::test_parameter[fail case]"
+        self.assertEqual(failure.node_id, expected_node_id)
+        self.assertEqual(len(replay.run_details[0].tests), 1)
+        self.assertEqual(replay.run_details[0].tests[0].node_id, expected_node_id)
+        self.assertIn(expected_node_id, report)
+        self.assertIn("No prior session for comparison", report)
+
     def test_absolute_suite_uses_its_project_working_directory(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
@@ -435,6 +513,10 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(current.comparison_session_id, previous.session_id)
         self.assertEqual(current.minimum_observations, 2)
         self.assertEqual(historical_status(current, summary), "Newly flaky")
+        self.assertIn("dependency_fingerprint", current.history[-1].environment)
+        self.assertIn(
+            "dependency_manifest_json", current.history[-1].environment
+        )
 
     def test_classification_history_tracks_multiple_prior_sessions(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -74,6 +74,7 @@ def initialize_database(database: Path) -> None:
                 outcome TEXT NOT NULL CHECK (outcome IN ('passed', 'failed', 'skipped')),
                 duration REAL NOT NULL,
                 message TEXT NOT NULL,
+                node_id TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (run_id, test_id)
             );
             """
@@ -95,6 +96,13 @@ def initialize_database(database: Path) -> None:
         if "output" not in run_columns:
             connection.execute(
                 "ALTER TABLE runs ADD COLUMN output TEXT NOT NULL DEFAULT ''"
+            )
+        result_columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(test_results)")
+        }
+        if "node_id" not in result_columns:
+            connection.execute(
+                "ALTER TABLE test_results ADD COLUMN node_id TEXT NOT NULL DEFAULT ''"
             )
 
 
@@ -154,8 +162,9 @@ def _record_run(
         run_id = cursor.lastrowid
         connection.executemany(
             """INSERT INTO test_results
-               (run_id, test_id, classname, test_name, outcome, duration, message)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
+               (run_id, test_id, classname, test_name, outcome, duration, message,
+                node_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             [
                 (
                     run_id,
@@ -165,6 +174,7 @@ def _record_run(
                     result.outcome,
                     result.duration,
                     result.message,
+                    result.node_id,
                 )
                 for result in results
             ],
@@ -240,14 +250,14 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
                       runs.execution_error, runs.output, test_results.test_id,
                       test_results.classname, test_results.test_name,
                       test_results.outcome, test_results.duration,
-                      test_results.message
+                      test_results.message, test_results.node_id
                FROM runs LEFT JOIN test_results USING (run_id)
                WHERE runs.session_id = ?
                ORDER BY runs.run_number, test_results.test_id""",
             (stored_session_id,),
         ).fetchall()
         prior_sessions = connection.execute(
-            """SELECT session_id, minimum_observations, started_at
+            """SELECT session_id, minimum_observations, started_at, environment_json
                FROM sessions WHERE suite_path = ? AND status = 'complete'
                AND started_at < ? ORDER BY started_at""",
             (suite_path, started_at),
@@ -255,7 +265,26 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
         history: list[SessionHistory] = []
         previous_summaries: dict[str, TestSummary] = {}
         previous_session_id = None
-        for prior_session_id, prior_minimum_observations, prior_started_at in prior_sessions:
+        for (
+            prior_session_id,
+            prior_minimum_observations,
+            prior_started_at,
+            prior_environment_json,
+        ) in prior_sessions:
+            try:
+                prior_environment = json.loads(prior_environment_json)
+            except (TypeError, json.JSONDecodeError) as error:
+                raise ValueError(
+                    "Invalid persisted environment metadata for prior session {}: "
+                    "expected valid JSON".format(prior_session_id)
+                ) from error
+            try:
+                prior_environment = validate_environment_metadata(prior_environment)
+            except ValueError as error:
+                raise ValueError(
+                    "Invalid persisted environment metadata for prior session {}: "
+                    "{}".format(prior_session_id, error)
+                ) from error
             previous_rows = connection.execute(
                 """SELECT test_results.test_id, test_results.classname,
                           test_results.test_name, test_results.outcome,
@@ -270,7 +299,12 @@ def load_detection(database: Path, session_id: Optional[str] = None) -> Detectio
                 [previous_results], prior_minimum_observations
             )
             history.append(
-                SessionHistory(prior_session_id, prior_started_at, prior_summaries)
+                SessionHistory(
+                    prior_session_id,
+                    prior_started_at,
+                    prior_summaries,
+                    prior_environment,
+                )
             )
         if history:
             previous_session_id = history[-1].session_id

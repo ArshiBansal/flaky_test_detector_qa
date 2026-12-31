@@ -124,6 +124,7 @@ def run_detection(
     completed_runs = 0
     execution_error: Optional[str] = None
     environment_metadata: dict[str, str] = {}
+    cached_dependency_manifest: Optional[str] = None
     package_root = str(Path(__file__).resolve().parent.parent)
 
     for run_number in range(1, runs + 1):
@@ -138,6 +139,11 @@ def run_detection(
             environment = os.environ.copy()
             environment["FLAKY_TEST_SEED"] = str(run_seed)
             environment["FLAKY_TEST_METADATA_FILE"] = str(metadata_path)
+            environment.pop("FLAKY_TEST_DEPENDENCY_MANIFEST", None)
+            if cached_dependency_manifest is not None:
+                environment["FLAKY_TEST_DEPENDENCY_MANIFEST"] = (
+                    cached_dependency_manifest
+                )
             old_pythonpath = environment.get("PYTHONPATH", "")
             environment["PYTHONPATH"] = package_root + (
                 os.pathsep + old_pythonpath if old_pythonpath else ""
@@ -206,6 +212,9 @@ def run_detection(
             environment_metadata.setdefault("python_executable", command[0])
             environment_metadata["working_directory"] = str(pytest_cwd)
             environment_metadata["pytest_args_json"] = json.dumps(pytest_args)
+            cached_dependency_manifest = environment_metadata.get(
+                "dependency_manifest_json", cached_dependency_manifest
+            )
 
         if environment_metadata:
             _update_session_environment(

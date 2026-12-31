@@ -3,6 +3,7 @@ import unittest
 from flaky_test_detector.core import (
     DetectionRun,
     RunDetail,
+    SessionHistory,
     TestResult as ResultRecord,
     TestSummary as ResultSummary,
 )
@@ -157,6 +158,7 @@ class ReportTests(unittest.TestCase):
             "failed",
             0.1,
             "<AssertionError>bad result</AssertionError>",
+            node_id="C:\\project root\\tests\\test_suite.py::test_fails",
         )
         run = DetectionRun(
             "session",
@@ -181,7 +183,39 @@ class ReportTests(unittest.TestCase):
         self.assertIn("--seed 57", report)
         self.assertIn("--python", report)
         self.assertIn("--cwd", report)
-        self.assertIn("-k", report)
+        self.assertIn("test_suite.py::test_fails", report)
+
+    def test_report_compares_dependency_fingerprints_and_shows_manifests(self):
+        previous = SessionHistory(
+            "previous",
+            "2026-12-30T00:00:00+00:00",
+            environment={
+                "dependency_fingerprint": "old-fingerprint",
+                "dependency_manifest_json": '["old-lib==1", "pytest==8.0"]',
+            },
+        )
+        run = DetectionRun(
+            "current",
+            12,
+            1,
+            1,
+            history=[previous],
+            environment={
+                "dependency_fingerprint": "new-fingerprint",
+                "dependency_manifest_json": '["new-lib==2", "pytest==9.0"]',
+            },
+        )
+
+        report = render_report(run)
+
+        self.assertIn("Dependency versions differ from the prior session", report)
+        self.assertIn("old-fingerprint", report)
+        self.assertIn("new-fingerprint", report)
+        self.assertIn("pytest==8.0", report)
+        self.assertIn("pytest==9.0", report)
+        self.assertIn("Added: new-lib==2", report)
+        self.assertIn("Removed: old-lib==1", report)
+        self.assertIn("Changed: pytest: 8.0 -&gt; 9.0", report)
 
 
 if __name__ == "__main__":

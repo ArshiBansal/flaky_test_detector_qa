@@ -16,6 +16,9 @@ class ParseJUnitTests(unittest.TestCase):
         <testsuites><testsuite>
           <testcase classname="suite.test_math" name="test_pass" time="0.25" />
           <testcase classname="suite.test_math" name="test_fail" time="1">
+            <properties>
+              <property name="flaky_test_node_id" value="/repo/test_math.py::test_fail" />
+            </properties>
             <failure message="assertion failed">details</failure>
           </testcase>
           <testcase classname="suite.test_math" name="test_skip">
@@ -33,6 +36,7 @@ class ParseJUnitTests(unittest.TestCase):
         self.assertEqual(results[0].test_id, "suite.test_math::test_pass")
         self.assertEqual(results[0].duration, 0.25)
         self.assertEqual(results[1].message, "assertion failed\ndetails")
+        self.assertEqual(results[1].node_id, "/repo/test_math.py::test_fail")
         self.assertEqual(results[2].message, "not supported")
 
     def test_accepts_namespaced_junit_xml(self):

@@ -7,6 +7,7 @@ import os
 import platform
 import random
 import sys
+from pathlib import Path
 
 
 def _seed() -> int:
@@ -18,6 +19,24 @@ def _seed() -> int:
 
 def pytest_collection_modifyitems(session, config, items):
     random.Random(_seed()).shuffle(items)
+
+
+def pytest_collection_finish(session):
+    for item in session.items:
+        selectors = item.nodeid.split("::")[1:]
+        node_id = str(Path(item.path).resolve())
+        if selectors:
+            node_id += "::" + "::".join(selectors)
+        item.user_properties.append(("flaky_test_node_id", node_id))
+
+
+def _dependency_versions():
+    versions = []
+    for distribution in importlib.metadata.distributions():
+        name = distribution.metadata.get("Name")
+        if name:
+            versions.append("{}=={}".format(name, distribution.version))
+    return sorted(set(versions), key=str.casefold)
 
 
 def pytest_configure(config):
@@ -32,6 +51,20 @@ def pytest_configure(config):
             return "not installed"
 
     numpy_version = package_version("numpy")
+    dependency_manifest = os.environ.get("FLAKY_TEST_DEPENDENCY_MANIFEST")
+    if dependency_manifest is None:
+        dependency_manifest = json.dumps(
+            _dependency_versions(), ensure_ascii=False, separators=(",", ":")
+        )
+    else:
+        try:
+            packages = json.loads(dependency_manifest)
+        except json.JSONDecodeError as error:
+            raise ValueError("Invalid cached dependency manifest JSON") from error
+        if not isinstance(packages, list) or not all(
+            isinstance(package, str) for package in packages
+        ):
+            raise ValueError("Invalid cached dependency manifest structure")
     metadata = {
         "python_version": platform.python_version(),
         "python_executable": sys.executable,
@@ -41,6 +74,10 @@ def pytest_configure(config):
         "seeded_libraries": "random" + (
             ", numpy.random" if numpy_version != "not installed" else ""
         ),
+        "dependency_manifest_json": dependency_manifest,
+        "dependency_fingerprint": hashlib.sha256(
+            dependency_manifest.encode("utf-8")
+        ).hexdigest(),
     }
     with open(metadata_path, "w", encoding="utf-8") as metadata_file:
         json.dump(metadata, metadata_file, sort_keys=True)

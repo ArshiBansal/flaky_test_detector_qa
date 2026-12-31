@@ -42,6 +42,18 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
         else:
             outcome = "passed"
             message = ""
+        properties = children.get("properties")
+        node_id = ""
+        if properties is not None:
+            node_id = next(
+                (
+                    prop.attrib.get("value", "")
+                    for prop in properties
+                    if _local_name(prop.tag) == "property"
+                    and prop.attrib.get("name") == "flaky_test_node_id"
+                ),
+                "",
+            )
         try:
             parsed_duration = float(element.attrib.get("time", "0"))
             duration = (
@@ -49,7 +61,9 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
             )
         except ValueError:
             duration = 0.0
-        result = TestResult(test_id, classname, name, outcome, duration, message.strip())
+        result = TestResult(
+            test_id, classname, name, outcome, duration, message.strip(), node_id
+        )
         existing = results_by_id.get(test_id)
         if existing is None:
             results_by_id[test_id] = result
@@ -63,6 +77,7 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
                     result.outcome,
                     existing.duration + result.duration,
                     result.message,
+                    result.node_id,
                 )
             else:
                 results_by_id[test_id] = TestResult(
@@ -72,6 +87,7 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
                     existing.outcome,
                     existing.duration + result.duration,
                     existing.message,
+                    existing.node_id,
                 )
     results = list(results_by_id.values())
     return results

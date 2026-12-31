@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -48,7 +49,7 @@ def _replay_command(
 ) -> str:
     python_executable = run.environment.get("python_executable")
     working_directory = run.environment.get("working_directory")
-    if not python_executable or not working_directory:
+    if not python_executable or not working_directory or not result.node_id:
         return ""
     try:
         pytest_args = json.loads(run.environment.get("pytest_args_json", "[]"))
@@ -59,31 +60,10 @@ def _replay_command(
     ):
         pytest_args = []
 
-    keyword = result.name.split("[", 1)[0]
-    classname_parts = result.classname.split(".")
-    if len(classname_parts) > 1:
-        keyword = " and ".join(classname_parts[1:] + [keyword])
-    existing_keyword = None
-    filtered_args = []
-    index = 0
-    while index < len(pytest_args):
-        argument = pytest_args[index]
-        if argument in ("-k", "--keyword") and index + 1 < len(pytest_args):
-            existing_keyword = pytest_args[index + 1]
-            index += 2
-            continue
-        if argument.startswith(("-k=", "--keyword=")):
-            existing_keyword = argument.split("=", 1)[1]
-        else:
-            filtered_args.append(argument)
-        index += 1
-    if existing_keyword:
-        keyword = "({}) and ({})".format(existing_keyword, keyword)
-
     command = [
         "flaky",
         "run",
-        run.suite_path,
+        result.node_id,
         "--runs",
         "1",
         "--seed",
@@ -93,12 +73,141 @@ def _replay_command(
         "--cwd",
         working_directory,
     ]
-    command.extend(filtered_args)
-    command.extend(["--", "-k", keyword])
+    command.extend(["--"] + pytest_args)
     return (
         subprocess.list2cmdline(command)
         if os.name == "nt"
         else shlex.join(command)
+    )
+
+
+def _dependency_manifest(environment: Dict[str, str]) -> str:
+    packages = _parse_dependency_versions(environment)
+    if packages is None:
+        return "Invalid or unavailable dependency manifest metadata."
+    return (
+        "\n".join(
+            "{}=={}".format(*package)
+            for package in sorted(
+                packages.values(), key=lambda item: item[0].casefold()
+            )
+        )
+        if packages
+        else "No installed distributions recorded."
+    )
+
+
+def _parse_dependency_versions(
+    environment: Dict[str, str]
+) -> dict[str, tuple[str, str]] | None:
+    manifest_json = environment.get("dependency_manifest_json")
+    if not manifest_json:
+        return None
+    try:
+        packages = json.loads(manifest_json)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(packages, list) or not all(
+        isinstance(package, str) for package in packages
+    ):
+        return None
+    versions = {}
+    for package in packages:
+        if "==" not in package:
+            return None
+        name, version = package.split("==", 1)
+        if not name or not version:
+            return None
+        normalized_name = re.sub(r"[-_.]+", "-", name).casefold()
+        versions[normalized_name] = (name, version)
+    return versions
+
+
+def _dependency_changes(run: DetectionRun, environment: Dict[str, str]) -> str:
+    if not run.history:
+        return "No prior session for comparison."
+    current = _parse_dependency_versions(environment)
+    previous = _parse_dependency_versions(run.history[-1].environment)
+    if current is None or previous is None:
+        return "Current or prior dependency manifest unavailable."
+
+    changes = []
+    for name in sorted(current.keys() | previous.keys()):
+        current_package = current.get(name)
+        previous_package = previous.get(name)
+        if current_package is None:
+            changes.append(
+                "Removed: {}=={}".format(*previous_package)
+            )
+        elif previous_package is None:
+            changes.append(
+                "Added: {}=={}".format(*current_package)
+            )
+        elif current_package[1] != previous_package[1]:
+            changes.append(
+                "Changed: {}: {} -> {}".format(
+                    current_package[0], previous_package[1], current_package[1]
+                )
+            )
+    return "\n".join(changes) if changes else "No package version differences."
+
+
+def _dependency_comparison(run: DetectionRun, environment: Dict[str, str]) -> str:
+    current_fingerprint = environment.get("dependency_fingerprint")
+    previous = run.history[-1] if run.history else None
+    previous_fingerprint = (
+        previous.environment.get("dependency_fingerprint") if previous else None
+    )
+    if not current_fingerprint:
+        return "Current dependency fingerprint unavailable."
+    if previous is None:
+        return "No prior session for comparison."
+    if not previous_fingerprint:
+        return "Prior session has no dependency fingerprint."
+    return (
+        "Dependency versions match the prior session."
+        if current_fingerprint == previous_fingerprint
+        else "Dependency versions differ from the prior session."
+    )
+
+
+def _dependency_section(run: DetectionRun, environment: Dict[str, str]) -> str:
+    previous = run.history[-1] if run.history else None
+    current_fingerprint = environment.get("dependency_fingerprint", "")
+    previous_fingerprint = (
+        previous.environment.get("dependency_fingerprint") if previous else ""
+    )
+    if not current_fingerprint and not previous_fingerprint:
+        return ""
+
+    previous_label = (
+        "{} · {}".format(previous.started_at[:10], previous.session_id[:8])
+        if previous
+        else "No prior session"
+    )
+    current_manifest = _dependency_manifest(environment)
+    previous_manifest = (
+        _dependency_manifest(previous.environment) if previous else ""
+    )
+    return """<h2>Dependency environment comparison</h2>
+    <div class="card">
+      <p class="meta">{}</p>
+      <table><thead><tr><th>Session</th><th>Dependency fingerprint (SHA-256)</th></tr></thead>
+      <tbody>
+        <tr><td>Current</td><td><code>{}</code></td></tr>
+        <tr><td>{}</td><td><code>{}</code></td></tr>
+      </tbody></table>
+      <details><summary>Package changes vs prior session</summary><pre>{}</pre></details>
+      <details><summary>Show current dependency versions</summary><pre>{}</pre></details>
+      <details><summary>Show prior dependency versions</summary><pre>{}</pre></details>
+    </div>""".format(
+        html.escape(_dependency_comparison(run, environment)),
+        html.escape(current_fingerprint or "Not recorded"),
+        html.escape(previous_label),
+        html.escape(previous_fingerprint or "Not recorded"),
+        html.escape(_dependency_changes(run, environment)),
+        html.escape(current_manifest or "Not recorded"),
+        html.escape(previous_manifest or "Not recorded"),
     )
 
 
@@ -251,6 +360,7 @@ def render_report(run: DetectionRun) -> str:
       <tbody>{}</tbody></table></div>""".format(
         history_headers, "\n".join(history_rows)
     )
+    environment = {}
     try:
         environment = validate_environment_metadata(run.environment)
     except ValueError as error:
@@ -264,7 +374,12 @@ def render_report(run: DetectionRun) -> str:
                 html.escape(key.replace("_", " ").title()), html.escape(value)
             )
             for key, value in sorted(environment.items())
-            if key != "pytest_args_json"
+            if key
+            not in {
+                "pytest_args_json",
+                "dependency_manifest_json",
+                "dependency_fingerprint",
+            }
         )
         environment_section = (
             """<h2>Reproducibility environment</h2>
@@ -274,6 +389,7 @@ def render_report(run: DetectionRun) -> str:
             if environment_rows
             else ""
         )
+    dependency_section = _dependency_section(run, environment)
     return """<!doctype html>
 <html lang="en">
 <head>
@@ -325,6 +441,7 @@ def render_report(run: DetectionRun) -> str:
     {comparison_note}
     {classification_history}
     {environment_section}
+    {dependency_section}
     <h2>Run details</h2>
     <div class="card">
       <table>
@@ -351,6 +468,7 @@ def render_report(run: DetectionRun) -> str:
         ),
         classification_history=classification_history,
         environment_section=environment_section,
+        dependency_section=dependency_section,
         error_block=error_block,
         rows="\n".join(rows),
         run_rows="\n".join(run_rows),

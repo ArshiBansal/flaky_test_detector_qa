@@ -17,6 +17,7 @@ class TestResult:
     outcome: str
     duration: float
     message: str = ""
+    node_id: str = ""
 
 
 @dataclass
@@ -92,6 +93,7 @@ class SessionHistory:
     session_id: str
     started_at: str
     summaries: Dict[str, TestSummary] = field(default_factory=dict)
+    environment: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
