@@ -32,7 +32,10 @@ def parse_junit(xml_path: Path) -> List[TestResult]:
         skipped = children.get("skipped")
         if failure is not None:
             outcome = "failed"
-            message = failure.attrib.get("message", "") or (failure.text or "")
+            message = failure.attrib.get("message", "").strip()
+            traceback = (failure.text or "").strip()
+            if traceback and traceback not in message:
+                message = "{}\n{}".format(message, traceback) if message else traceback
         elif skipped is not None:
             outcome = "skipped"
             message = skipped.attrib.get("message", "") or (skipped.text or "")

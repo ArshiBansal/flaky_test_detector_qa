@@ -217,6 +217,35 @@ class CliErrorHandlingTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(run_detection.call_args.kwargs["minimum_observations"], 4)
 
+    def test_run_forwards_pytest_options_after_the_separator(self):
+        detection = DetectionRun("session", 1, 1, 1)
+        pytest_args = ["-m", "slow", "-k", "database", "--maxfail=1"]
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ) as run_detection, patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(StringIO()):
+            result = main(
+                ["run", "tests", "--runs", "2", "--", *pytest_args]
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(run_detection.call_args.kwargs["pytest_args"], pytest_args)
+
+    def test_run_forwards_an_explicit_pytest_working_directory(self):
+        detection = DetectionRun("session", 1, 1, 1)
+        with patch(
+            "flaky_test_detector.cli.run_detection", return_value=detection
+        ) as run_detection, patch(
+            "flaky_test_detector.cli.write_report", return_value=Path("report.html")
+        ), redirect_stdout(StringIO()):
+            result = main(["run", "tests", "--cwd", "project-root"])
+
+        self.assertEqual(result, 0)
+        self.assertEqual(
+            run_detection.call_args.kwargs["working_directory"], Path("project-root")
+        )
+
     def test_text_output_reports_observation_status_and_missing_count(self):
         summary = ResultSummary("suite::test", "suite", "test", passed=1)
         detection = DetectionRun("session", 1, 2, 2, {summary.test_id: summary})
@@ -340,6 +369,13 @@ class CliIntegrationTests(unittest.TestCase):
             self.assertIn("pytest_version", payload["environment"])
             self.assertIn("AssertionError", payload["runs"][0]["output"])
             self.assertTrue(report.exists())
+            report_html = report.read_text(encoding="utf-8")
+            self.assertIn("Run 1 · seed 7", report_html)
+            self.assertIn("flaky run", report_html)
+            self.assertIn("--seed 7", report_html)
+            self.assertIn("--python", report_html)
+            self.assertIn("--cwd", report_html)
+            self.assertIn("AssertionError", report_html)
 
             history = subprocess.run(
                 [
@@ -423,6 +459,57 @@ class CliIntegrationTests(unittest.TestCase):
             self.assertIn(
                 "Insufficient Data", threshold_report.read_text(encoding="utf-8")
             )
+
+    def test_pytest_selection_options_are_forwarded_to_each_run(self):
+        project_root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_selection.py"
+            suite.write_text(
+                "import pytest\n"
+                "@pytest.mark.slow\n"
+                "def test_selected():\n"
+                "    assert True\n"
+                "def test_unmarked():\n"
+                "    assert True\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "flaky_test_detector",
+                    "run",
+                    str(suite),
+                    "--runs",
+                    "1",
+                    "--seed",
+                    "21",
+                    "--db",
+                    str(root / "results.sqlite3"),
+                    "--report",
+                    str(root / "report.html"),
+                    "--json",
+                    "--",
+                    "-m",
+                    "slow",
+                    "-k",
+                    "selected",
+                    "--maxfail=1",
+                ],
+                cwd=str(project_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                check=False,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(
+            [test["test_id"].rsplit("::", 1)[-1] for test in payload["runs"][0]["tests"]],
+            ["test_selected"],
+        )
 
     def test_version_option(self):
         project_root = Path(__file__).resolve().parents[1]

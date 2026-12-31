@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import html
+import json
+import os
+import shlex
+import subprocess
 from pathlib import Path
 from typing import Dict
 
 from .core import DetectionRun, TestSummary
 from .metadata import validate_environment_metadata
+from .models import RunDetail, TestResult
 
 
 def historical_status(run: DetectionRun, summary: TestSummary) -> str:
@@ -38,17 +43,107 @@ def historical_status(run: DetectionRun, summary: TestSummary) -> str:
     return "No change"
 
 
+def _replay_command(
+    run: DetectionRun, detail: RunDetail, result: TestResult
+) -> str:
+    python_executable = run.environment.get("python_executable")
+    working_directory = run.environment.get("working_directory")
+    if not python_executable or not working_directory:
+        return ""
+    try:
+        pytest_args = json.loads(run.environment.get("pytest_args_json", "[]"))
+    except json.JSONDecodeError:
+        pytest_args = []
+    if not isinstance(pytest_args, list) or not all(
+        isinstance(argument, str) for argument in pytest_args
+    ):
+        pytest_args = []
+
+    keyword = result.name.split("[", 1)[0]
+    classname_parts = result.classname.split(".")
+    if len(classname_parts) > 1:
+        keyword = " and ".join(classname_parts[1:] + [keyword])
+    existing_keyword = None
+    filtered_args = []
+    index = 0
+    while index < len(pytest_args):
+        argument = pytest_args[index]
+        if argument in ("-k", "--keyword") and index + 1 < len(pytest_args):
+            existing_keyword = pytest_args[index + 1]
+            index += 2
+            continue
+        if argument.startswith(("-k=", "--keyword=")):
+            existing_keyword = argument.split("=", 1)[1]
+        else:
+            filtered_args.append(argument)
+        index += 1
+    if existing_keyword:
+        keyword = "({}) and ({})".format(existing_keyword, keyword)
+
+    command = [
+        "flaky",
+        "run",
+        run.suite_path,
+        "--runs",
+        "1",
+        "--seed",
+        str(detail.seed),
+        "--python",
+        python_executable,
+        "--cwd",
+        working_directory,
+    ]
+    command.extend(filtered_args)
+    command.extend(["--", "-k", keyword])
+    return (
+        subprocess.list2cmdline(command)
+        if os.name == "nt"
+        else shlex.join(command)
+    )
+
+
 def render_report(run: DetectionRun) -> str:
     rows = []
     for summary in sorted(run.summaries.values(), key=lambda item: item.test_id.lower()):
         classification = summary.classification
         observation_status = summary.observation_status(run.completed_runs)
+        failure_details = []
+        for detail in run.run_details:
+            for result in detail.tests:
+                if result.test_id != summary.test_id or result.outcome != "failed":
+                    continue
+                message = result.message or "No failure message was captured."
+                replay = _replay_command(run, detail, result)
+                replay_block = (
+                    '<p>Replay this test:</p><pre>{}</pre>'.format(
+                        html.escape(replay)
+                    )
+                    if replay
+                    else ""
+                )
+                failure_details.append(
+                    "<div><strong>Run {} · seed {}</strong><pre>{}</pre>{}</div>".format(
+                        detail.run_number,
+                        detail.seed,
+                        html.escape(message),
+                        replay_block,
+                    )
+                )
+        failure_cell = (
+            '<details><summary>{} failure{}</summary>{}</details>'.format(
+                len(failure_details),
+                "" if len(failure_details) == 1 else "s",
+                "".join(failure_details),
+            )
+            if failure_details
+            else "No failures"
+        )
         rows.append(
             "<tr>"
             "<td>{}</td><td><span class=\"badge {}\">{}</span></td>"
             "<td><span class=\"badge status-{}\">{}</span></td>"
             "<td>{}</td><td>{}</td><td>{}</td><td>{}</td>"
-            "<td>{}/{}</td><td>{:.1f}%</td><td>{}</td>"
+            "<td>{}/{}</td><td>{:.1f}%</td><td>{}</td><td>{}</td>"
             "</tr>".format(
                 html.escape(summary.test_id),
                 classification.replace(" ", "-"),
@@ -63,11 +158,12 @@ def render_report(run: DetectionRun) -> str:
                 run.completed_runs,
                 summary.failure_rate * 100,
                 html.escape(historical_status(run, summary)),
+                failure_cell,
             )
         )
     if not rows:
         rows.append(
-            '<tr><td colspan="10" class="empty">No test results were collected '
+            '<tr><td colspan="11" class="empty">No test results were collected '
             'across {} completed runs.</td></tr>'.format(run.completed_runs)
         )
 
@@ -168,6 +264,7 @@ def render_report(run: DetectionRun) -> str:
                 html.escape(key.replace("_", " ").title()), html.escape(value)
             )
             for key, value in sorted(environment.items())
+            if key != "pytest_args_json"
         )
         environment_section = (
             """<h2>Reproducibility environment</h2>
@@ -208,6 +305,7 @@ def render_report(run: DetectionRun) -> str:
     .empty {{ color: #57606a; text-align: center; }}
     details summary {{ cursor: pointer; }}
     details pre {{ max-width: 70vw; overflow: auto; white-space: pre-wrap; }}
+    td pre {{ background: #f6f8fa; border-radius: 4px; padding: 8px; }}
     @media (max-width: 680px) {{ main {{ margin-top: 20px; padding: 0 10px; }} th, td {{ padding: 9px 7px; }} }}
   </style>
 </head>
@@ -218,7 +316,7 @@ def render_report(run: DetectionRun) -> str:
 {error_block}
     <div class="card">
       <table>
-        <thead><tr><th>Test</th><th>Classification</th><th>Observation status</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Executed</th><th>Missing runs</th><th>Failure rate</th><th>Compared with previous</th></tr></thead>
+        <thead><tr><th>Test</th><th>Classification</th><th>Observation status</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Executed</th><th>Missing runs</th><th>Failure rate</th><th>Compared with previous</th><th>Failure details and replay</th></tr></thead>
         <tbody>{rows}</tbody>
       </table>
     </div>

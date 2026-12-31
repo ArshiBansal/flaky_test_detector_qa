@@ -96,13 +96,14 @@ If your suite lives in another environment, point `--python` at that environment
 flaky run tests/ --python .venv\Scripts\python.exe
 ```
 
-By default, pytest uses the same interpreter running `flaky`. It runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. That keeps relative test-data paths on the right trail, even when you pass an absolute suite path.
+The HTML report includes the focused failure message and traceback, run number, seed, and a replay command for each failed observation. Detection records the interpreter and working directory used for pytest so the replay uses the same values. By default, pytest runs from the nearest project directory containing or above the suite (identified by a pytest or project marker), or from the suite directory if no marker is found. Override it with `--cwd PATH`; this also keeps relative test-data paths on the right trail when passing an absolute suite path.
 
 <h2 id="cli-options"><img src="assets/section-headings/cli-options.svg" alt="CLI options. Tune runs, reports, and CI behavior." width="760" height="72"></h2>
 
 | Option | Default | Description |
 |---|---|---|
 | **`--python PATH`** | *Current interpreter* | Python executable used to run pytest |
+| **`--cwd PATH`** | *Nearest project directory* | Working directory used for each pytest execution |
 | **`--runs N`** | `30` | *Positive* number of pytest executions |
 | **`--min-observations N`** | `2` | Minimum *non-skipped* observations required for a flaky classification |
 | **`--seed N`** | *Random* | Starting seed; *each run* increments it by one |
@@ -113,6 +114,14 @@ By default, pytest uses the same interpreter running `flaky`. It runs from the n
 | **`--fail-on flaky\|broken\|any`** | *Off* | Exit with status `1` when the selected classification is found |
 
 By default, flaky and broken tests are findings, not command failures. Raise the flag in CI with `--fail-on flaky` or `--fail-on any`; choose `--fail-on broken` to gate only on broken tests. Execution errors exit with status 2. JSON goes to standard output; diagnostics go to standard error.
+
+Pass standard pytest options after `--`. They are forwarded to each pytest execution, while detector options remain separate:
+
+```shell
+flaky run tests/ --runs 10 -- -m slow -k database --maxfail=1
+```
+
+For example, `-m` selects tests by marker, `-k` selects by keyword, and `--maxfail` controls pytest's failure limit.
 
 Other commands:
 

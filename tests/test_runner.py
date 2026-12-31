@@ -213,6 +213,58 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(commands[0][0], sys.executable)
         self.assertEqual(commands[1][0], "project-python")
 
+    def test_forwards_pytest_options_and_records_replay_context(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+            command = []
+
+            def fake_pytest(arguments, **kwargs):
+                command.extend(arguments)
+                junit_path = Path(arguments[arguments.index("--junitxml") + 1])
+                junit_path.write_text("<testsuites/>", encoding="utf-8")
+                return subprocess.CompletedProcess(arguments, 0, stdout="")
+
+            pytest_args = ["-m", "slow", "-k", "database", "--maxfail=1"]
+            with patch(
+                "flaky_test_detector.execution.subprocess.run",
+                side_effect=fake_pytest,
+            ) as run_process:
+                detection = run_detection(
+                    suite,
+                    1,
+                    root / "results.sqlite3",
+                    seed=10,
+                    working_directory=root,
+                    pytest_args=pytest_args,
+                )
+
+        self.assertEqual(command[-len(pytest_args):], pytest_args)
+        self.assertEqual(run_process.call_args.kwargs["cwd"], str(root))
+        self.assertEqual(detection.environment["working_directory"], str(root))
+        self.assertEqual(detection.environment["python_executable"], sys.executable)
+        self.assertEqual(
+            json.loads(detection.environment["pytest_args_json"]), pytest_args
+        )
+
+    def test_invalid_working_directory_does_not_create_a_session_database(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            suite = root / "test_suite.py"
+            suite.write_text("def test_passes():\n    assert True\n", encoding="utf-8")
+            database = root / "results.sqlite3"
+
+            with self.assertRaisesRegex(ValueError, "working directory is not a directory"):
+                run_detection(
+                    suite,
+                    1,
+                    database,
+                    working_directory=root / "missing",
+                )
+
+            self.assertFalse(database.exists())
+
     def test_runs_pytest_and_persists_each_observation(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)

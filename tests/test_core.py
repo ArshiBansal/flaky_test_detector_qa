@@ -32,7 +32,7 @@ class ParseJUnitTests(unittest.TestCase):
         )
         self.assertEqual(results[0].test_id, "suite.test_math::test_pass")
         self.assertEqual(results[0].duration, 0.25)
-        self.assertEqual(results[1].message, "assertion failed")
+        self.assertEqual(results[1].message, "assertion failed\ndetails")
         self.assertEqual(results[2].message, "not supported")
 
     def test_accepts_namespaced_junit_xml(self):
@@ -62,7 +62,7 @@ class ParseJUnitTests(unittest.TestCase):
 
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].outcome, "failed")
-        self.assertEqual(results[0].message, "second result")
+        self.assertEqual(results[0].message, "second result\ndetails")
         self.assertEqual(results[0].duration, 1.0)
 
     def test_normalizes_invalid_and_non_finite_durations(self):

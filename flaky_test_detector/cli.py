@@ -69,6 +69,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Python executable used to run pytest (default: current interpreter)",
     )
     run_parser.add_argument(
+        "--cwd",
+        type=Path,
+        metavar="PATH",
+        help="working directory for pytest (default: nearest project directory)",
+    )
+    run_parser.add_argument(
         "--runs", type=_positive_int, default=30, help="number of pytest executions (default: 30)"
     )
     run_parser.add_argument(
@@ -334,7 +340,11 @@ def _validate_report_database_paths(database: Path, report: Path) -> None:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
-    arguments = parser.parse_args(argv)
+    arguments, pytest_args = parser.parse_known_args(argv)
+    if pytest_args and pytest_args[0] == "--":
+        pytest_args = pytest_args[1:]
+    if arguments.command != "run" and pytest_args:
+        parser.error("unrecognized arguments: {}".format(" ".join(pytest_args)))
     try:
         if arguments.command == "run":
             _validate_report_database_paths(arguments.db, arguments.report)
@@ -346,6 +356,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 timeout=arguments.timeout,
                 python_executable=arguments.python,
                 minimum_observations=arguments.min_observations,
+                working_directory=arguments.cwd,
+                pytest_args=pytest_args,
             )
             report_path = write_report(detection, arguments.report)
             if arguments.json:

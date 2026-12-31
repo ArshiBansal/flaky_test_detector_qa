@@ -1,6 +1,11 @@
 import unittest
 
-from flaky_test_detector.core import DetectionRun, TestSummary as ResultSummary
+from flaky_test_detector.core import (
+    DetectionRun,
+    RunDetail,
+    TestResult as ResultRecord,
+    TestSummary as ResultSummary,
+)
 from flaky_test_detector.report import historical_status, render_report
 
 
@@ -141,6 +146,42 @@ class ReportTests(unittest.TestCase):
         empty_run = DetectionRun("empty", 12, 1, 1)
         empty_report = render_report(empty_run)
         self.assertIn("No test results were collected across 1 completed runs", empty_report)
+
+    def test_report_shows_escaped_failure_details_and_seeded_replay_command(self):
+        test_id = "test_suite::test_fails"
+        summary = ResultSummary(test_id, "test_suite", "test_fails", failed=1)
+        failure = ResultRecord(
+            test_id,
+            "test_suite",
+            "test_fails",
+            "failed",
+            0.1,
+            "<AssertionError>bad result</AssertionError>",
+        )
+        run = DetectionRun(
+            "session",
+            12,
+            1,
+            1,
+            {test_id: summary},
+            suite_path="C:\\project root\\tests\\test_suite.py",
+            run_details=[RunDetail(1, 57, 1, [failure])],
+            environment={
+                "python_executable": "C:\\project root\\.venv\\Scripts\\python.exe",
+                "working_directory": "C:\\project root",
+            },
+        )
+
+        report = render_report(run)
+
+        self.assertIn("Run 1 · seed 57", report)
+        self.assertIn("&lt;AssertionError&gt;bad result&lt;/AssertionError&gt;", report)
+        self.assertNotIn("<AssertionError>", report)
+        self.assertIn("flaky run", report)
+        self.assertIn("--seed 57", report)
+        self.assertIn("--python", report)
+        self.assertIn("--cwd", report)
+        self.assertIn("-k", report)
 
 
 if __name__ == "__main__":

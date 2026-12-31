@@ -83,6 +83,8 @@ def run_detection(
     timeout: Optional[float] = None,
     python_executable: Optional[str] = None,
     minimum_observations: int = 2,
+    working_directory: Optional[Path] = None,
+    pytest_args: Optional[list[str]] = None,
 ) -> DetectionRun:
     """Run pytest repeatedly, persist each run, and return aggregated results."""
     suite_path, pytest_target = _pytest_target(suite)
@@ -105,6 +107,14 @@ def run_detection(
 
     base_seed = seed if seed is not None else secrets.randbelow(2**31)
     _validate_sqlite_integer(base_seed + runs - 1, "Final run seed")
+    pytest_cwd = (
+        Path(working_directory).expanduser().resolve()
+        if working_directory is not None
+        else _pytest_working_directory(suite_path)
+    )
+    if not pytest_cwd.is_dir():
+        raise ValueError("Pytest working directory is not a directory: {}".format(pytest_cwd))
+    pytest_args = list(pytest_args or [])
     session_id = str(uuid.uuid4())
     initialize_database(database)
     _create_session(
@@ -115,7 +125,6 @@ def run_detection(
     execution_error: Optional[str] = None
     environment_metadata: dict[str, str] = {}
     package_root = str(Path(__file__).resolve().parent.parent)
-    pytest_cwd = _pytest_working_directory(suite_path)
 
     for run_number in range(1, runs + 1):
         run_seed = base_seed + run_number - 1
@@ -142,7 +151,8 @@ def run_detection(
                 str(junit_path),
                 "-p",
                 "flaky_test_detector.pytest_plugin",
-            ]
+            ] + pytest_args
+            metadata_invalid = False
             try:
                 process = subprocess.run(
                     command,
@@ -186,10 +196,16 @@ def run_detection(
                         json.loads(metadata_path.read_text(encoding="utf-8"))
                     )
                 except (OSError, ValueError) as error:
+                    metadata_invalid = True
                     execution_error = (
                         "Could not read valid pytest environment metadata for run {}: {}"
                         .format(run_number, error)
                     )
+
+        if not metadata_invalid:
+            environment_metadata.setdefault("python_executable", command[0])
+            environment_metadata["working_directory"] = str(pytest_cwd)
+            environment_metadata["pytest_args_json"] = json.dumps(pytest_args)
 
         if environment_metadata:
             _update_session_environment(
