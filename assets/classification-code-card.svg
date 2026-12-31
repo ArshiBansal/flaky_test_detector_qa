@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="266" viewBox="0 0 1024 266" role="img" aria-labelledby="title description">
+  <title id="title">Flaky test classification example</title>
+  <desc id="description">Python code excludes skipped outcomes and classifies a test as flaky when it has both passes and failures and reaches the minimum observation count.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#161b22"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#010409" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <rect x="18" y="18" width="988" height="230" rx="14" fill="url(#background)" stroke="#30363d" filter="url(#shadow)"/>
+  <path d="M32 18h960a14 14 0 0 1 14 14v34H18V32a14 14 0 0 1 14-14Z" fill="#21262d"/>
+  <circle cx="45" cy="43" r="6" fill="#ff7b72"/>
+  <circle cx="67" cy="43" r="6" fill="#d29922"/>
+  <circle cx="89" cy="43" r="6" fill="#3fb950"/>
+  <text x="512" y="48" text-anchor="middle" fill="#8b949e" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13">classification.py</text>
+  <rect x="878" y="31" width="90" height="24" rx="12" fill="#30363d"/>
+  <text x="923" y="47" text-anchor="middle" fill="#c9d1d9" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12">PYTHON</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16">
+    <g fill="#6e7681" text-anchor="end">
+      <text x="57" y="91">1</text>
+      <text x="57" y="130">2</text>
+      <text x="57" y="169">3</text>
+      <text x="57" y="208">4</text>
+    </g>
+    <text x="78" y="91" fill="#8b949e" font-style="italic"># Skipped outcomes are excluded from executed and failure_rate.</text>
+    <text x="78" y="130"><tspan fill="#79c0ff">executed</tspan><tspan fill="#c9d1d9"> = </tspan><tspan fill="#e6edf3">passed</tspan><tspan fill="#c9d1d9"> + </tspan><tspan fill="#e6edf3">failed</tspan></text>
+    <text x="78" y="169"><tspan fill="#79c0ff">failure_rate</tspan><tspan fill="#c9d1d9"> = </tspan><tspan fill="#e6edf3">failed</tspan><tspan fill="#c9d1d9"> / </tspan><tspan fill="#e6edf3">executed</tspan><tspan fill="#c9d1d9"> if </tspan><tspan fill="#e6edf3">executed</tspan><tspan fill="#c9d1d9"> else </tspan><tspan fill="#79c0ff">0.0</tspan></text>
+    <text x="78" y="208"><tspan fill="#79c0ff">flaky</tspan><tspan fill="#c9d1d9"> = </tspan><tspan fill="#e6edf3">passed</tspan><tspan fill="#c9d1d9"> &gt; </tspan><tspan fill="#79c0ff">0</tspan><tspan fill="#c9d1d9"> and </tspan><tspan fill="#e6edf3">failed</tspan><tspan fill="#c9d1d9"> &gt; </tspan><tspan fill="#79c0ff">0</tspan><tspan fill="#c9d1d9"> and </tspan><tspan fill="#e6edf3">executed</tspan><tspan fill="#c9d1d9"> &gt;= </tspan><tspan fill="#e6edf3">min_observations</tspan></text>
+  </g>
+</svg>
